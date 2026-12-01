@@ -1,12 +1,9 @@
 import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import { createGistParser } from "@open-semantic-zoom/outline/gist-parser"
-import {
-  DEFAULT_GIST_BLOCK_CHARS,
-  GIST_INSTRUCTIONS,
-  renderGistInput,
-} from "@open-semantic-zoom/outline/gist-prompt"
+import { renderGistInput } from "@open-semantic-zoom/outline/gist-prompt"
 import type { Movement } from "@open-semantic-zoom/outline/movement"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 
 import { requestWithImages } from "./input-images"
 import type { TokenUsage } from "./model-stream"
@@ -33,8 +30,8 @@ export const gistMovement = async (
   const request = await requestWithImages(
     deps.loadImages,
     deps.signal,
-    GIST_INSTRUCTIONS,
-    (maxImages) => renderGistInput(deps.blocks, movement, DEFAULT_GIST_BLOCK_CHARS, maxImages)
+    SHARED_CONTEXT,
+    (maxImages) => renderGistInput(deps.blocks, movement, { maxImages, page: deps.page })
   )
   const end = await parsedCall(
     deps,

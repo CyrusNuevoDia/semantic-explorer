@@ -3,11 +3,12 @@ import { describe, expect, test } from "bun:test"
 import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { Block } from "@open-semantic-zoom/outline/block"
 import { planCompactParts } from "@open-semantic-zoom/outline/compact-parts"
-import { COMPACT_INSTRUCTIONS } from "@open-semantic-zoom/outline/compact-prompt"
-import { EXPLORE_INSTRUCTIONS } from "@open-semantic-zoom/outline/explore-prompt"
-import { GIST_INSTRUCTIONS } from "@open-semantic-zoom/outline/gist-prompt"
+import { COMPACT_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/compact-prompt"
+import { EXPLORE_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/explore-prompt"
+import { GIST_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/gist-prompt"
 import type { Movement } from "@open-semantic-zoom/outline/movement"
-import { RELATED_INSTRUCTIONS } from "@open-semantic-zoom/outline/related-prompt"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
+import { RELATED_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/related-prompt"
 import { verifyOutline } from "@open-semantic-zoom/outline/verify"
 import { DEFAULT_WINDOW_PLAN, planWindows } from "@open-semantic-zoom/outline/windows"
 
@@ -124,7 +125,9 @@ const NO_EXTRAS = { compact: {}, explore: {}, gist: "", related: null, revision:
 
 const SECTION = /Section: (?<name>\w+)/u
 
-const isGist = (call: ScriptedCall): boolean => call.request.instructions === GIST_INSTRUCTIONS
+const isGist = (call: ScriptedCall): boolean =>
+  call.request.instructions === SHARED_CONTEXT &&
+  call.request.input.includes(GIST_TASK_INSTRUCTIONS)
 
 const PART = /Part: blocks (?<start>\d+)/u
 
@@ -133,7 +136,8 @@ const partStartOf = (call: ScriptedCall): number =>
   Number(PART.exec(call.request.input)?.groups?.start)
 
 const isCompact = (call: ScriptedCall): boolean =>
-  call.request.instructions === COMPACT_INSTRUCTIONS
+  call.request.instructions === SHARED_CONTEXT &&
+  call.request.input.includes(COMPACT_TASK_INSTRUCTIONS)
 
 // Answers an outline call with one movement over its whole window.
 const answerWindow = (call: ScriptedCall): void => {
@@ -654,7 +658,7 @@ describe("outline", () => {
     const retried = session.retryFailed()
     await settle()
     const again = scripted.calls.at(-1)
-    expect(again?.request.instructions).toBe(GIST_INSTRUCTIONS)
+    expect(again === undefined ? false : isGist(again)).toBe(true)
     again?.send("Recovered.")
     again?.finish()
     await retried
@@ -1402,7 +1406,7 @@ describe("a page whose URL changes under the same content", () => {
     session.findRelated()
     await settle()
     const draft = scripted.calls.find(isRelated)
-    expect(draft?.request.input).toContain(KEY.url)
+    expect(draft?.request.content).toContain(KEY.url)
 
     // The site moves the same content to another URL while the search runs.
     const published = `${KEY.url}renamed`
@@ -1417,8 +1421,8 @@ describe("a page whose URL changes under the same content", () => {
     session.findRelated()
     await settle()
     const again = scripted.calls.findLast(isRelated)
-    expect(again?.request.input).toContain(published)
-    expect(again?.request.input).toContain("Published")
+    expect(again?.request.content).toContain(published)
+    expect(again?.request.content).toContain("Published")
   })
 
   test("an outline still running is saved under the new URL when it finishes", async () => {
@@ -1439,7 +1443,8 @@ describe("a page whose URL changes under the same content", () => {
 })
 
 const isExplore = (call: ScriptedCall): boolean =>
-  call.request.instructions === EXPLORE_INSTRUCTIONS
+  call.request.instructions === SHARED_CONTEXT &&
+  call.request.input.includes(EXPLORE_TASK_INSTRUCTIONS)
 
 // Opens nodes the way the explore action does, and lets the session start what it may.
 const openNodes = (context: ReturnType<typeof start>, ...paths: string[]): void => {
@@ -1485,8 +1490,8 @@ describe("explore", () => {
     expect(call?.request.webSearch).toBe(true)
     expect(call?.request.images).toBeUndefined()
     // The one request that carries the page's title and URL, and the point it goes beyond.
-    expect(call?.request.input).toContain("Page")
-    expect(call?.request.input).toContain(KEY.url)
+    expect(call?.request.content).toContain("Page")
+    expect(call?.request.content).toContain(KEY.url)
     expect(call?.request.input).toContain("Point two.")
     expect(store.getState().explore.get("1/0.1")?.status).toBe("searching")
 
@@ -1530,7 +1535,7 @@ describe("explore", () => {
     ).toEqual([
       ["osz:explore-request", { depth: 3 }],
       ["osz:explore-first-painted", { depth: 3 }],
-      ["osz:explore-complete", { bullets: 2, depth: 3, outputTokens: 5 }],
+      ["osz:explore-complete", { bullets: 2, cachedInputTokens: 0, depth: 3, outputTokens: 5 }],
     ])
     const cached = await cache.read()
     expect(cached?.explore).toEqual({ "1/0.1": done?.bullets ?? [] })
@@ -1833,7 +1838,8 @@ describe("images", () => {
 const urls = (store: PanelStore): string[] => store.getState().trail.map((node) => node.url)
 
 const isRelated = (call: ScriptedCall): boolean =>
-  call.request.instructions === RELATED_INSTRUCTIONS
+  call.request.instructions === SHARED_CONTEXT &&
+  call.request.input.includes(RELATED_TASK_INSTRUCTIONS)
 
 describe("zooming out", () => {
   const blocks = plainPage(4)
@@ -1859,7 +1865,7 @@ describe("zooming out", () => {
     const [call] = scripted.calls
     expect(call === undefined ? false : isRelated(call)).toBe(true)
     expect(call?.request.webSearch).toBe(true)
-    expect(call?.request.input).toContain(KEY.url)
+    expect(call?.request.content).toContain(KEY.url)
     expect(call?.request.input).toContain("Movement 1")
     expect(store.getState().related.status).toBe("searching")
     session.findRelated()
@@ -1872,6 +1878,7 @@ describe("zooming out", () => {
     expect(store.getState().related).toEqual({ error: null, status: "streaming" })
     expect(store.getState().trail[2]).toEqual({
       gist: "One neighbour.",
+      related: true,
       title: "First",
       url: "https://example.org/one",
     })
@@ -1984,5 +1991,74 @@ describe("zooming out", () => {
     expect(urls(store)).toEqual([KEY.url, "https://example.org/next"])
     expect(store.getState().pageCollapsed).toBe(false)
     expect(scripted.calls.length).toBe(calls)
+  })
+})
+
+const assertPrefixShared = (calls: readonly ScriptedCall[], prefix: RegExp): void => {
+  const [first] = calls
+  if (first === undefined) {
+    throw new Error("expected at least one scripted call")
+  }
+  for (const call of calls) {
+    expect(call.request.instructions).toBe(SHARED_CONTEXT)
+    expect(call.request.content).toBe(first.request.content)
+    expect(call.request.promptCacheKey).toBe(first.request.promptCacheKey)
+    expect(call.request.promptCacheKey).toMatch(prefix)
+  }
+}
+
+describe("prompt prefix sharing", () => {
+  test("outline, gist, and compact share instructions, content, and cache key; explore and related share theirs", async () => {
+    const blocks = plainPage(30)
+    const { paint, scripted, session, store } = start(blocks)
+    const finished = session.outline()
+    await settle()
+
+    const [structure] = scripted.calls
+    structure?.send("## 1..15 · Part one\n## 16..30 · Part two\n")
+    structure?.finish()
+    await settle()
+    await paint()
+
+    const gistCalls = scripted.calls.filter(isGist)
+    expect(gistCalls.length).toBe(2)
+    for (const call of gistCalls) {
+      call.send("Gist sentence.")
+      call.finish()
+    }
+    await finished
+    await paint()
+
+    store.setState({ expanded: new Set([1]) })
+    session.syncCompact()
+    await settle()
+    const compactCall = scripted.calls.find(isCompact)
+    compactCall?.send("[1] Point one.\n[2..8] Point two.\n")
+    compactCall?.finish()
+    await paint()
+    await settle()
+
+    store.setState({ exploring: new Set(["1/0.0"]) })
+    session.syncExplore()
+    await settle()
+    const exploreCall = scripted.calls.find(isExplore)
+    exploreCall?.send("- Detail. [Ref](https://example.org/ref)\n")
+    exploreCall?.finish()
+
+    session.findRelated()
+    await settle()
+    const relatedCall = scripted.calls.find(isRelated)
+    relatedCall?.send("- Neighbour. [Next](https://example.org/next)\n")
+    relatedCall?.finish()
+
+    if (structure === undefined || compactCall === undefined) {
+      throw new Error("expected structure and compact calls")
+    }
+    if (exploreCall === undefined || relatedCall === undefined) {
+      throw new Error("expected explore and related calls")
+    }
+
+    assertPrefixShared([structure, ...gistCalls, compactCall], /^osz:page:[0-9a-f]{16}$/u)
+    assertPrefixShared([exploreCall, relatedCall], /^osz:search:[0-9a-f]{16}$/u)
   })
 })

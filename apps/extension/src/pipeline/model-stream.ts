@@ -1,13 +1,17 @@
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 
-/** One call to the model: fixed instructions, and the input that varies. */
+/** One call to the model: fixed instructions, optional shared content prefix, and task suffix. */
 export type ModelRequest = {
   readonly instructions: string
-  /** The input's text. */
+  /** Shared canonical page `<content>` prefix placed before images and task when present. */
+  readonly content?: string
+  /** The task suffix (`<instructions>` + `<tips>`), or the full input text in standalone calls. */
   readonly input: string
+  /** Cache shard key passed to `prompt_cache_key`. */
+  readonly promptCacheKey?: string
   /**
-   * Images sent after the text, as data URLs, in the order the text numbers them. The route
-   * cannot always download a remote URL, so images travel as data.
+   * Images sent between `content` and `input`, as data URLs, in the order `<content>` numbers
+   * them. The route cannot always download a remote URL, so images travel as data.
    */
   readonly images?: readonly string[]
   /** Lets the model search the web before it answers. */
@@ -16,6 +20,7 @@ export type ModelRequest = {
 
 /** What a finished response cost, as the API counts it. */
 export type TokenUsage = {
+  readonly cachedInputTokens: number
   readonly inputTokens: number
   readonly outputTokens: number
 }
@@ -49,9 +54,10 @@ export type ModelStream = (
 
 /** Adds two usages. */
 export const addUsage = (a: TokenUsage, b: TokenUsage): TokenUsage => ({
+  cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
 })
 
 /** The usage of no requests. */
-export const NO_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0 }
+export const NO_USAGE: TokenUsage = { cachedInputTokens: 0, inputTokens: 0, outputTokens: 0 }

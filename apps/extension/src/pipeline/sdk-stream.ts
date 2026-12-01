@@ -7,9 +7,12 @@ import {
   streamingParams,
 } from "@open-semantic-zoom/chatgpt/sdk"
 import type { Session } from "@open-semantic-zoom/chatgpt/session"
-import type { ResponseInputMessageContentList } from "openai/resources/responses/responses"
+import type {
+  ResponseInputMessageContentList,
+  ResponseUsage,
+} from "openai/resources/responses/responses"
 
-import type { ModelRequest, ModelStream, ModelStreamEvent } from "./model-stream"
+import type { ModelRequest, ModelStream, ModelStreamEvent, TokenUsage } from "./model-stream"
 
 /** Which model answers, and how, in the server's own names for each option. */
 export type ModelChoice = {
@@ -20,20 +23,43 @@ export type ModelChoice = {
   readonly serviceTier: string | null
 }
 
-// The user message's content: the text alone, or the text and then each image in order.
-const contentOf = (request: ModelRequest): string | ResponseInputMessageContentList =>
-  request.images === undefined || request.images.length === 0
-    ? request.input
-    : [
-        { text: request.input, type: "input_text" },
-        ...request.images.map((dataURL) => ({
-          detail: "auto" as const,
-          image_url: dataURL,
-          type: "input_image" as const,
-        })),
-      ]
+// The user message's content: canonical `<content>` first, then images (matching its `(image N)`
+// numbering), then `<instructions>` + `<tips>`, so the prefix before the task stays cacheable.
+const contentOf = (request: ModelRequest): string | ResponseInputMessageContentList => {
+  const hasImages = request.images !== undefined && request.images.length > 0
+  if (request.content === undefined) {
+    return hasImages
+      ? [
+          { text: request.input, type: "input_text" },
+          ...(request.images ?? []).map((dataURL) => ({
+            detail: "auto" as const,
+            image_url: dataURL,
+            type: "input_image" as const,
+          })),
+        ]
+      : request.input
+  }
+  if (!hasImages) {
+    return `${request.content}\n\n${request.input}`
+  }
+  return [
+    { text: request.content, type: "input_text" },
+    ...(request.images ?? []).map((dataURL) => ({
+      detail: "auto" as const,
+      image_url: dataURL,
+      type: "input_image" as const,
+    })),
+    { text: request.input, type: "input_text" },
+  ]
+}
 
 const WEB_SEARCH_CALL = "response.web_search_call."
+
+const usageOf = (usage: ResponseUsage | undefined): TokenUsage => ({
+  cachedInputTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+  inputTokens: usage?.input_tokens ?? 0,
+  outputTokens: usage?.output_tokens ?? 0,
+})
 
 // The session as one request sees it: its wait for a token ends when the request is aborted. A
 // refresh it started goes on for whoever else is waiting; only this request stops waiting, so a
@@ -86,6 +112,7 @@ export const createSDKStream = (
         input: [{ content: contentOf(request), role: "user" }],
         instructions: request.instructions,
         model: choice.model,
+        promptCacheKey: request.promptCacheKey,
         serviceTier: choice.serviceTier ?? undefined,
         tools: request.webSearch === true ? [{ type: "web_search" }] : undefined,
       })
@@ -98,14 +125,7 @@ export const createSDKStream = (
         } else if (event.type === "response.output_text.delta") {
           yield { text: event.delta, type: "delta" }
         } else if (event.type === "response.completed") {
-          const { usage } = event.response
-          yield {
-            type: "done",
-            usage: {
-              inputTokens: usage?.input_tokens ?? 0,
-              outputTokens: usage?.output_tokens ?? 0,
-            },
-          }
+          yield { type: "done", usage: usageOf(event.response.usage) }
           return
         } else if (
           event.type === "response.failed" ||

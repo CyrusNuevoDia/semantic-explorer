@@ -30,14 +30,8 @@ export type BlockLines = {
   readonly images: InputImage[]
 }
 
-/** How many images go with one outline call unless the caller says otherwise. */
+/** How many images go with one canonical page prefix unless the caller says otherwise. */
 export const DEFAULT_OUTLINE_IMAGES = 6
-
-/** How many images go with one points call unless the caller says otherwise. */
-export const DEFAULT_POINTS_IMAGES = 4
-
-/** How many images go with one gist call unless the caller says otherwise. */
-export const DEFAULT_GIST_IMAGES = 2
 
 const MARKERS = {
   code: "(code) ",

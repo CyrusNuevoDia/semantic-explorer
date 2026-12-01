@@ -3,8 +3,27 @@ import type { InputImage } from "@open-semantic-zoom/outline/block-line"
 import type { ImageSource } from "./image-loader"
 import type { ModelRequest } from "./model-stream"
 
-/** What the outline, gist and points renderers return: the text, and the images it numbers. */
-export type RenderedInput = { readonly text: string; readonly images: readonly InputImage[] }
+/** What the outline, gist and points renderers return: canonical `<content>`, `<instructions>`/`<tips>`, images, and key. */
+export type RenderedInput = {
+  readonly content: string
+  readonly task: string
+  readonly images: readonly InputImage[]
+  readonly cacheKey: string
+}
+
+const pageRequest = (
+  instructions: string,
+  rendered: RenderedInput,
+  images?: readonly string[]
+): ModelRequest => {
+  const base: ModelRequest = {
+    content: rendered.content,
+    input: rendered.task,
+    instructions,
+    promptCacheKey: `osz:page:${rendered.cacheKey}`,
+  }
+  return images === undefined ? base : { ...base, images }
+}
 
 /**
  * Builds a request whose input may carry images. `render` renders the input with the renderer's
@@ -22,10 +41,10 @@ export const requestWithImages = async (
 ): Promise<ModelRequest> => {
   const rendered = render(undefined)
   if (rendered.images.length === 0) {
-    return { input: rendered.text, instructions }
+    return pageRequest(instructions, rendered)
   }
   const images = await loadImages(rendered.images, signal)
   return images === null
-    ? { input: render(0).text, instructions }
-    : { images, input: rendered.text, instructions }
+    ? pageRequest(instructions, render(0))
+    : pageRequest(instructions, rendered, images)
 }

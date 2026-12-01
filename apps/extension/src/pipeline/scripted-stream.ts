@@ -30,7 +30,11 @@ export type ScriptedStream = {
 }
 
 /** The usage a scripted response reports unless the test gives another. */
-export const SCRIPTED_USAGE: TokenUsage = { inputTokens: 10, outputTokens: 5 }
+export const SCRIPTED_USAGE: TokenUsage = {
+  cachedInputTokens: 0,
+  inputTokens: 10,
+  outputTokens: 5,
+}
 
 /**
  * Creates a model stream that answers only when the test says so. A request whose signal aborts

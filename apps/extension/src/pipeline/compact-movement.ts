@@ -2,11 +2,9 @@ import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import { createCompactParser } from "@open-semantic-zoom/outline/compact-parser"
 import type { CompactEvent } from "@open-semantic-zoom/outline/compact-parser"
-import {
-  COMPACT_INSTRUCTIONS,
-  renderCompactInput,
-} from "@open-semantic-zoom/outline/compact-prompt"
+import { renderCompactInput } from "@open-semantic-zoom/outline/compact-prompt"
 import type { BlockRange, CompactParagraph, Movement } from "@open-semantic-zoom/outline/movement"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 
 import { requestWithImages } from "./input-images"
 import type { TokenUsage } from "./model-stream"
@@ -37,8 +35,8 @@ export const compactMovement = async (
   const request = await requestWithImages(
     deps.loadImages,
     deps.signal,
-    COMPACT_INSTRUCTIONS,
-    (maxImages) => renderCompactInput(deps.blocks, movement, part, maxImages)
+    SHARED_CONTEXT,
+    (maxImages) => renderCompactInput(deps.blocks, movement, part, { maxImages, page: deps.page })
   )
   const end = await parsedCall(deps, request, parser, observer)
   if (!end.ok) {

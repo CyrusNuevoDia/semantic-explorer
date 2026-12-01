@@ -1,3 +1,4 @@
+import * as arxivURL from "@open-semantic-zoom/outline/arxiv-url?raw"
 import * as blockLine from "@open-semantic-zoom/outline/block-line?raw"
 import * as compactParser from "@open-semantic-zoom/outline/compact-parser?raw"
 import * as compactParts from "@open-semantic-zoom/outline/compact-parts?raw"
@@ -12,6 +13,7 @@ import * as lineFeed from "@open-semantic-zoom/outline/line-feed?raw"
 import * as movement from "@open-semantic-zoom/outline/movement?raw"
 import * as outlineParser from "@open-semantic-zoom/outline/outline-parser?raw"
 import * as outlinePrompt from "@open-semantic-zoom/outline/outline-prompt?raw"
+import * as promptContext from "@open-semantic-zoom/outline/prompt-context?raw"
 import * as relatedParser from "@open-semantic-zoom/outline/related-parser?raw"
 import * as relatedPrompt from "@open-semantic-zoom/outline/related-prompt?raw"
 import * as sectionSplit from "@open-semantic-zoom/outline/section-split?raw"
@@ -33,6 +35,7 @@ export const versionOfPrompts = async (sources: readonly string[]): Promise<stri
 /** Computed once as the panel opens, in parallel with reading settings and extracting the page. */
 export const PROMPT_VERSION = versionOfPrompts(
   [
+    arxivURL,
     blockLine,
     compactParser,
     compactParts,
@@ -47,6 +50,7 @@ export const PROMPT_VERSION = versionOfPrompts(
     movement,
     outlineParser,
     outlinePrompt,
+    promptContext,
     relatedParser,
     relatedPrompt,
     sectionSplit,

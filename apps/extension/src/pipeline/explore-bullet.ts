@@ -2,11 +2,9 @@ import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import { createExploreParser } from "@open-semantic-zoom/outline/explore-parser"
 import type { ExploreBullet, ExploreEvent } from "@open-semantic-zoom/outline/explore-parser"
-import {
-  EXPLORE_INSTRUCTIONS,
-  renderExploreInput,
-} from "@open-semantic-zoom/outline/explore-prompt"
+import { renderExploreInput } from "@open-semantic-zoom/outline/explore-prompt"
 import type { ExploreRequest } from "@open-semantic-zoom/outline/explore-prompt"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 
 import type { Limiter } from "./limiter"
 import type { TokenUsage } from "./model-stream"
@@ -46,11 +44,14 @@ export const exploreBullet = async (
   }
   try {
     const parser = createExploreParser()
+    const rendered = renderExploreInput(deps.blocks, request)
     const end = await parsedCall(
       deps,
       {
-        input: renderExploreInput(deps.blocks, request).text,
-        instructions: EXPLORE_INSTRUCTIONS,
+        content: rendered.content,
+        input: rendered.task,
+        instructions: SHARED_CONTEXT,
+        promptCacheKey: `osz:search:${rendered.cacheKey}`,
         webSearch: true,
       },
       parser,

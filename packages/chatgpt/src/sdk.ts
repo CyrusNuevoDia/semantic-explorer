@@ -145,6 +145,8 @@ export type StreamingRequest = {
    */
   readonly input: ResponseInput
   readonly instructions?: string | undefined
+  /** Routes prefix-identical requests to the same cache shard on the server. */
+  readonly promptCacheKey?: string | undefined
   /** One of the model's `reasoningEfforts`. Leave it out for the model's default. */
   readonly effort?: string | undefined
   /** The id of one of the model's `serviceTiers`. Leave it out for the default tier. */
@@ -167,6 +169,7 @@ export const streamingParams = (request: StreamingRequest): ResponseCreateParams
     input: request.input,
     instructions: request.instructions,
     model: request.model,
+    prompt_cache_key: request.promptCacheKey,
     reasoning: request.effort === undefined ? undefined : { effort: request.effort },
     service_tier: request.serviceTier,
     store: false,

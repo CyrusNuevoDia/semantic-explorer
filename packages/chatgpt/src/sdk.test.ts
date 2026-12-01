@@ -456,6 +456,7 @@ describe("streamingParams", () => {
       input: [...INPUT],
       instructions: "Be brief.",
       model: "sol",
+      promptCacheKey: "osz:page:deadbeef",
       serviceTier: "ultrafast",
       verbosity: "low",
     })
@@ -464,6 +465,7 @@ describe("streamingParams", () => {
       input: INPUT,
       instructions: "Be brief.",
       model: "sol",
+      prompt_cache_key: "osz:page:deadbeef",
       reasoning: { effort: "ultra" },
       service_tier: "ultrafast",
       store: false,

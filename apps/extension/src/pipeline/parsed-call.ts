@@ -1,6 +1,7 @@
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { Block } from "@open-semantic-zoom/outline/block"
+import type { PageMetadata } from "@open-semantic-zoom/outline/prompt-context"
 
 import type { ImageSource } from "./image-loader"
 import type { Limiter } from "./limiter"
@@ -26,6 +27,8 @@ export type CallDeps = {
   readonly idleMs: number
   /** Loads the images an input numbers, for the calls whose input carries images. */
   readonly loadImages: ImageSource
+  /** Page title and URL included in canonical `<content>` so every prompt kind shares the prefix. */
+  readonly page?: PageMetadata | undefined
 }
 
 /** The silence after which the extension gives up on a request. */

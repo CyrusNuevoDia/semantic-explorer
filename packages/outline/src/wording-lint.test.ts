@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
-import { COMPACT_INSTRUCTIONS } from "./compact-prompt.ts"
-import { EXPLORE_INSTRUCTIONS } from "./explore-prompt.ts"
-import { OUTLINE_INSTRUCTIONS } from "./outline-prompt.ts"
+import { COMPACT_TIPS } from "./compact-prompt.ts"
+import { EXPLORE_TIPS } from "./explore-prompt.ts"
+import { OUTLINE_TIPS } from "./outline-prompt.ts"
+import { RELATED_TIPS } from "./related-prompt.ts"
 import { lintLines, lintWording } from "./wording-lint.ts"
 
 // Rows of the user's outline guide, reworded for web pages: each bad line describes its source.
@@ -72,18 +73,23 @@ describe("lintLines", () => {
   })
 })
 
-const linesBetween = (text: string, from: string, to: string): string[] =>
+const linesBetween = (text: string, from: string): string[] =>
   text
-    .slice(text.indexOf(from), text.indexOf(to))
+    .slice(text.indexOf(from))
     .split("\n")
     .filter((line) => line.trim() !== "")
 
 describe("the prompts' own examples", () => {
   test("hold to the wording the prompts ask for", () => {
-    const gists = linesBetween(OUTLINE_INSTRUCTIONS, "\n## 1..18", "\n\nRANGES")
-    const points = linesBetween(COMPACT_INSTRUCTIONS, "\n[19..21]", "\n\nPOINTS")
-    const bullets = linesBetween(EXPLORE_INSTRUCTIONS, "\n- With only kings", "\n\nHOW TO EXPLAIN")
+    const gists = linesBetween(OUTLINE_TIPS, "\n## 1..18")
+    const points = linesBetween(COMPACT_TIPS, "\n[19..21]")
+    const bullets = linesBetween(EXPLORE_TIPS, "\n- Kings one square")
+    const related = linesBetween(RELATED_TIPS, "\n- Capablanca")
 
-    expect(lintLines([...gists, ...points, ...bullets]).hits).toEqual([])
+    expect(gists.length).toBeGreaterThan(0)
+    expect(points.length).toBeGreaterThan(0)
+    expect(bullets.length).toBeGreaterThan(0)
+    expect(related.length).toBeGreaterThan(0)
+    expect(lintLines([...gists, ...points, ...bullets, ...related]).hits).toEqual([])
   })
 })

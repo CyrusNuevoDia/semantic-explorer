@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { Block } from "./block.ts"
 import type { BlockRange, Movement } from "./movement.ts"
 import { createOutlineParser } from "./outline-parser.ts"
-import { renderOutlineInput } from "./outline-prompt.ts"
+import { outlineLineChars } from "./outline-prompt.ts"
 import type { OutlineWindow } from "./outline-prompt.ts"
 import { verifyOutline } from "./verify.ts"
 import {
@@ -15,6 +15,15 @@ import {
 import type { WindowPlan } from "./windows.ts"
 
 const words = (count: number): string => Array.from({ length: count }, () => "word").join(" ")
+
+const windowBlockChars = (
+  blocks: readonly Block[],
+  window: OutlineWindow,
+  maxBlockChars: number
+): number =>
+  blocks
+    .filter((block) => block.index >= window.range.start && block.index <= window.range.end)
+    .reduce((sum, block) => sum + outlineLineChars(block, maxBlockChars), 0)
 
 const fail = (): never => {
   throw new Error("expected a window")
@@ -236,7 +245,7 @@ describe("planWindows", () => {
     expect(windows.length).toBeGreaterThan(2)
 
     for (const window of windows) {
-      expect(renderOutlineInput(blocks, window, 300).chars).toBeLessThanOrEqual(4000 + 100)
+      expect(windowBlockChars(blocks, window, 300)).toBeLessThanOrEqual(4000)
     }
   })
 
@@ -270,9 +279,9 @@ describe("planWindows", () => {
     const windows = plan(blocks)
 
     expect(windows).toHaveLength(DEFAULT_WINDOW_PLAN.maxWindows)
-    expect(renderOutlineInput(blocks, windows[0] ?? fail()).chars).toBeGreaterThan(
-      DEFAULT_WINDOW_PLAN.maxWindowChars
-    )
+    expect(
+      windowBlockChars(blocks, windows[0] ?? fail(), DEFAULT_WINDOW_PLAN.maxBlockChars)
+    ).toBeGreaterThan(DEFAULT_WINDOW_PLAN.maxWindowChars)
     expect(plan(page("p40"), { maxWindowChars: 1000, maxWindows: 2 })).toHaveLength(2)
   })
 

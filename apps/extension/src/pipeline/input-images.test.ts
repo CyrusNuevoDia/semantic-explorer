@@ -45,7 +45,7 @@ const requestWith = async (loadImages: ImageSource) => {
 }
 
 describe("images in a request", () => {
-  test("go after the text, numbered as the text numbers them", async () => {
+  test("go between content and task, numbered as content numbers them, with a cache key", async () => {
     const asked: number[] = []
     const request = await requestWith((images) => {
       asked.push(...images.map((image) => image.index))
@@ -53,13 +53,15 @@ describe("images in a request", () => {
     })
     expect(asked).toEqual([2])
     expect(request?.images).toEqual(["data:image/jpeg;base64,AAAA"])
-    expect(request?.input).toContain("(image 1)")
+    expect(request?.content).toContain("(image 1)")
+    expect(request?.promptCacheKey).toMatch(/^osz:page:[0-9a-f]{16}$/u)
   })
 
   test("that cannot all be loaded leave the request as text, with no image numbers in it", async () => {
     const request = await requestWith(() => Promise.resolve(null))
     expect(request?.images).toBeUndefined()
-    expect(request?.input).not.toContain("(image 1)")
-    expect(request?.input).toContain("A chart")
+    expect(request?.content).not.toContain("(image 1)")
+    expect(request?.content).toContain("A chart")
+    expect(request?.promptCacheKey).toMatch(/^osz:page:[0-9a-f]{16}$/u)
   })
 })

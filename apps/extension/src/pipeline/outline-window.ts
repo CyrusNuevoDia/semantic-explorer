@@ -3,12 +3,9 @@ import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import type { Movement } from "@open-semantic-zoom/outline/movement"
 import { createOutlineParser, headingFromBlocks } from "@open-semantic-zoom/outline/outline-parser"
 import type { OutlineEvent } from "@open-semantic-zoom/outline/outline-parser"
-import {
-  DEFAULT_MAX_BLOCK_CHARS,
-  outlineInstructions,
-  renderOutlineInput,
-} from "@open-semantic-zoom/outline/outline-prompt"
+import { renderOutlineInput } from "@open-semantic-zoom/outline/outline-prompt"
 import type { OutlineWindow } from "@open-semantic-zoom/outline/outline-prompt"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 
 import { requestWithImages } from "./input-images"
 import type { TokenUsage } from "./model-stream"
@@ -44,8 +41,8 @@ export const outlineWindow = async (
   const request = await requestWithImages(
     deps.loadImages,
     deps.signal,
-    outlineInstructions(window),
-    (maxImages) => renderOutlineInput(deps.blocks, window, DEFAULT_MAX_BLOCK_CHARS, maxImages)
+    SHARED_CONTEXT,
+    (maxImages) => renderOutlineInput(deps.blocks, window, { maxImages, page: deps.page })
   )
   // A response with no usable movement in it ends as the parser's fallback: one row over the
   // whole window, named after the page's own text. That is a failed call, not an outline, so the

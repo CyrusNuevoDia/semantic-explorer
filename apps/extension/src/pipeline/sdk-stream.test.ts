@@ -25,7 +25,13 @@ const delta = (text: string): string =>
   JSON.stringify({ delta: text, type: "response.output_text.delta" })
 
 const COMPLETED = JSON.stringify({
-  response: { usage: { input_tokens: 120, output_tokens: 40 } },
+  response: {
+    usage: {
+      input_tokens: 120,
+      input_tokens_details: { cached_tokens: 80 },
+      output_tokens: 40,
+    },
+  },
   type: "response.completed",
 })
 
@@ -39,6 +45,7 @@ const sentBody = z.object({
   input: z.array(z.object({ content: z.string(), role: z.string() })),
   instructions: z.string(),
   model: z.string(),
+  prompt_cache_key: z.string().optional(),
   reasoning: z.object({ effort: z.string() }).optional(),
   service_tier: z.string().optional(),
   store: z.boolean(),
@@ -92,7 +99,7 @@ describe("createSDKStream", () => {
     expect(await read()).toEqual([
       { text: "## 1..4 · He", type: "delta" },
       { text: "ading\n", type: "delta" },
-      { type: "done", usage: { inputTokens: 120, outputTokens: 40 } },
+      { type: "done", usage: { cachedInputTokens: 80, inputTokens: 120, outputTokens: 40 } },
     ])
   })
 
@@ -120,26 +127,54 @@ describe("createSDKStream", () => {
     })
   })
 
-  test("sends images as parts after the text, and web search as the tool", async () => {
+  test("sends images after content and before the task input, and passes promptCacheKey + webSearch", async () => {
     const { read, service } = await start(() => sse(COMPLETED))
     await read(undefined, {
+      content: "<content>\n[1] (image 1) A chart\n</content>",
       images: ["data:image/jpeg;base64,AAAA", "data:image/jpeg;base64,BBBB"],
-      input: "[1] (image 1) A chart",
-      instructions: "Outline it.",
+      input: "<instructions>\nOutline it.\n</instructions>",
+      instructions: "<context>\nContext.\n</context>",
+      promptCacheKey: "osz:page:1234",
       webSearch: true,
     })
     expect(JSON.parse(service.requests[0]?.body ?? "")).toMatchObject({
       input: [
         {
           content: [
-            { text: "[1] (image 1) A chart", type: "input_text" },
+            { text: "<content>\n[1] (image 1) A chart\n</content>", type: "input_text" },
             { detail: "auto", image_url: "data:image/jpeg;base64,AAAA", type: "input_image" },
             { detail: "auto", image_url: "data:image/jpeg;base64,BBBB", type: "input_image" },
+            { text: "<instructions>\nOutline it.\n</instructions>", type: "input_text" },
           ],
           role: "user",
         },
       ],
+      prompt_cache_key: "osz:page:1234",
       tools: [{ type: "web_search" }],
+    })
+  })
+
+  test("joins content and task input into one string when there are no images", async () => {
+    const { read, service } = await start(() => sse(COMPLETED))
+    await read(undefined, {
+      content: "<content>\n[1] A block\n</content>",
+      input: "<instructions>\nOutline it.\n</instructions>",
+      instructions: "<context>\nContext.\n</context>",
+      promptCacheKey: "osz:page:abcd",
+    })
+    expect(sentBody.parse(JSON.parse(service.requests[0]?.body ?? ""))).toEqual({
+      input: [
+        {
+          content:
+            "<content>\n[1] A block\n</content>\n\n<instructions>\nOutline it.\n</instructions>",
+          role: "user",
+        },
+      ],
+      instructions: "<context>\nContext.\n</context>",
+      model: "model-a",
+      prompt_cache_key: "osz:page:abcd",
+      store: false,
+      stream: true,
     })
   })
 
@@ -159,7 +194,7 @@ describe("createSDKStream", () => {
       { type: "progress" },
       { type: "progress" },
       { text: "- A", type: "delta" },
-      { type: "done", usage: { inputTokens: 120, outputTokens: 40 } },
+      { type: "done", usage: { cachedInputTokens: 80, inputTokens: 120, outputTokens: 40 } },
     ])
   })
 
@@ -229,6 +264,17 @@ describe("createSDKStream", () => {
     stalled.resolve({ ok: true, value: "late-token" })
     await Bun.sleep(5)
     expect(service.requests).toEqual([])
+  })
+
+  test("defaults cached input tokens to zero when input_tokens_details is omitted", async () => {
+    const withoutDetails = JSON.stringify({
+      response: { usage: { input_tokens: 50, output_tokens: 12 } },
+      type: "response.completed",
+    })
+    const { read } = await start(() => sse(withoutDetails))
+    expect(await read()).toEqual([
+      { type: "done", usage: { cachedInputTokens: 0, inputTokens: 50, outputTokens: 12 } },
+    ])
   })
 
   test("an aborted request ends as cancelled", async () => {

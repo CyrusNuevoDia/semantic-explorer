@@ -420,6 +420,11 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
   let relatedAfter = deps.pageURL
   // The page as requests name it, which a URL change under the same content moves.
   let identity: PageIdentity = { title: deps.pageTitle, url: deps.pageURL }
+  const depsFor = (callSignal: AbortSignal): CallDeps => ({
+    ...callDeps,
+    page: identity,
+    signal: callSignal,
+  })
   // The pages beside this one, once complete.
   let foundRelated: readonly RelatedPage[] | null = null
   // The outline's sentence on the whole page, from the first window's page line.
@@ -485,7 +490,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     const ended = await Promise.all(
       indices.map(async (index): Promise<[number, CompactOutcome]> => {
         const outcome = await compactMovement(
-          { ...callDeps, signal: compactSignal },
+          depsFor(compactSignal),
           movement,
           parts[index] ?? movement.range,
           {
@@ -533,8 +538,10 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     if (run?.state !== "ready") {
       return
     }
+    let cachedInputTokens = 0
     let outputTokens = 0
     for (const outcome of outcomes) {
+      cachedInputTokens += outcome.ok ? outcome.usage.cachedInputTokens : 0
       outputTokens += outcome.ok ? outcome.usage.outputTokens : 0
     }
     const paragraphs = parts.flatMap((_, index) => {
@@ -551,7 +558,12 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       })
       return
     }
-    marks.mark("osz:compact-complete", { movement: position, outputTokens, parts: parts.length })
+    marks.mark("osz:compact-complete", {
+      cachedInputTokens,
+      movement: position,
+      outputTokens,
+      parts: parts.length,
+    })
     batcher.add({ error: null, kind: "compact-end", start, status: "ready" })
     if (pendingCompact === null) {
       if (finished !== null) {
@@ -651,7 +663,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     const depth = nodeDepth(path) + 1
     let painted = false
     const outcome = await exploreBullet(
-      { ...callDeps, exploreSlots, signal: exploreSignal },
+      { ...depsFor(exploreSignal), exploreSlots },
       { ...subject, pageTitle: identity.title, pageURL: identity.url },
       {
         events: (events) => {
@@ -684,6 +696,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     }
     marks.mark("osz:explore-complete", {
       bullets: outcome.bullets.length,
+      cachedInputTokens: outcome.usage.cachedInputTokens,
       depth,
       outputTokens: outcome.usage.outputTokens,
     })
@@ -772,7 +785,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     })
     let painted = false
     const outcome = await relatedPages(
-      { ...callDeps, exploreSlots, signal: relatedSignal },
+      { ...depsFor(relatedSignal), exploreSlots },
       { pageTitle: identity.title, pageURL: identity.url, sections },
       {
         events: (pages) => {
@@ -805,6 +818,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       return
     }
     marks.mark("osz:related-complete", {
+      cachedInputTokens: outcome.usage.cachedInputTokens,
       outputTokens: outcome.usage.outputTokens,
       pages: outcome.pages.length,
     })
@@ -872,7 +886,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     gistSignal: AbortSignal
   ): Promise<GistOutcome> => {
     const { start } = movement.range
-    const outcome = await gistMovement({ ...callDeps, signal: gistSignal }, movement, {
+    const outcome = await gistMovement(depsFor(gistSignal), movement, {
       events: (texts) => {
         if (gistSignal.aborted) {
           return
@@ -912,7 +926,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     const runSignal = AbortSignal.any([signal, stopping.signal])
     const gistSignal = AbortSignal.any([runSignal, attempt.signal])
     const gistCalls: GistCall[] = []
-    const structure = await outlineWindow({ ...callDeps, signal: runSignal }, window, {
+    const structure = await outlineWindow(depsFor(runSignal), window, {
       events: (events: readonly OutlineEvent[], receivedAt) => {
         if (!rowSeen && events.some((event) => event.type === "open")) {
           rowSeen = true
@@ -1038,6 +1052,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       }
       marks.mark("osz:outline-complete", {
         cached: false,
+        cachedInputTokens: usage.cachedInputTokens,
         inputTokens: usage.inputTokens,
         movements: movements.length,
         outputTokens: usage.outputTokens,
@@ -1196,6 +1211,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       }))
       marks.mark("osz:outline-complete", {
         cached: true,
+        cachedInputTokens: 0,
         inputTokens: 0,
         movements: page.movements.length,
         outputTokens: 0,

@@ -10,10 +10,8 @@ import { listModels } from "@open-semantic-zoom/chatgpt/models"
 import { createSDK } from "@open-semantic-zoom/chatgpt/sdk"
 import { createSession } from "@open-semantic-zoom/chatgpt/session"
 import type { Block } from "@open-semantic-zoom/outline/block"
-import {
-  OUTLINE_INSTRUCTIONS,
-  renderOutlineInput,
-} from "@open-semantic-zoom/outline/outline-prompt"
+import { renderOutlineInput } from "@open-semantic-zoom/outline/outline-prompt"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 import { pageMovementTarget } from "@open-semantic-zoom/outline/windows"
 
 import { createSDKStream } from "../src/pipeline/sdk-stream"
@@ -56,19 +54,24 @@ export const splitIntoSentences = (blocks: readonly Block[]): Block[] => {
 
 const callOnce = async (
   stream: ReturnType<typeof createSDKStream>,
-  input: string
+  input: ReturnType<typeof renderOutlineInput>
 ): Promise<GrainCall> => {
   const started = performance.now()
   let text = ""
   let firstRowMs = Number.NaN
-  let usage = { inputTokens: 0, outputTokens: 0 }
+  let usage = { cachedInputTokens: 0, inputTokens: 0, outputTokens: 0 }
   // Timed from the moment the request is issued, which the stream reports.
   let sentAt = started
   const markSent = (): void => {
     sentAt = performance.now()
   }
   for await (const event of stream(
-    { input, instructions: OUTLINE_INSTRUCTIONS },
+    {
+      content: input.content,
+      input: input.task,
+      instructions: SHARED_CONTEXT,
+      promptCacheKey: `osz:page:${input.cacheKey}`,
+    },
     new AbortController().signal,
     markSent
   )) {
@@ -86,7 +89,7 @@ const callOnce = async (
   }
   return {
     firstRowMs,
-    inputChars: input.length,
+    inputChars: input.chars,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     totalMs: performance.now() - sentAt,
@@ -103,7 +106,9 @@ export const measureGrain = async (
 ): Promise<GrainResult> => {
   const credentials = await loadLiveCredentials()
   if (credentials === null) {
-    throw new Error("No usable ChatGPT sign-in for the grain lever; run `just sign-in`.")
+    throw new Error(
+      "No usable ChatGPT sign-in for the grain lever; run `bun e2e/sign-in.ts` from apps/extension."
+    )
   }
   const store = createMemoryCredentialStore()
   await store.writeCredentials(credentials)
@@ -123,7 +128,7 @@ export const measureGrain = async (
     }
   )
   const sentences = splitIntoSentences(blocks)
-  const inputFor = (grain: readonly Block[]): string =>
+  const inputFor = (grain: readonly Block[]) =>
     renderOutlineInput(grain, {
       gists: "inline",
       // The same movement count for both, from the page as extracted.
@@ -131,7 +136,7 @@ export const measureGrain = async (
       part: 1,
       parts: 1,
       range: { end: grain.length, start: 1 },
-    }).text
+    })
   const blockInput = inputFor(blocks)
   const sentenceInput = inputFor(sentences)
   const blockCalls: GrainCall[] = []

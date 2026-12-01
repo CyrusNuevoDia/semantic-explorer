@@ -1,11 +1,9 @@
 import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
 import { createRelatedParser } from "@open-semantic-zoom/outline/related-parser"
 import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
-import {
-  RELATED_INSTRUCTIONS,
-  renderRelatedInput,
-} from "@open-semantic-zoom/outline/related-prompt"
+import { renderRelatedInput } from "@open-semantic-zoom/outline/related-prompt"
 import type { RelatedRequest } from "@open-semantic-zoom/outline/related-prompt"
 
 import type { Limiter } from "./limiter"
@@ -39,11 +37,14 @@ export const relatedPages = async (
   }
   try {
     const parser = createRelatedParser(request.pageURL)
+    const rendered = renderRelatedInput(deps.blocks, request)
     const end = await parsedCall(
       deps,
       {
-        input: renderRelatedInput(deps.blocks, request).text,
-        instructions: RELATED_INSTRUCTIONS,
+        content: rendered.content,
+        input: rendered.task,
+        instructions: SHARED_CONTEXT,
+        promptCacheKey: `osz:search:${rendered.cacheKey}`,
         webSearch: true,
       },
       parser,
