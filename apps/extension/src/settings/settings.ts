@@ -17,6 +17,7 @@ export type SavedSettings = {
    */
   readonly fontFamily?: string | null | undefined
   readonly fontSize?: string | null | undefined
+  readonly theme?: string | null | undefined
 }
 
 /** Settings before the user has picked anything. */

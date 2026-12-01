@@ -43,6 +43,7 @@ export const savedSettingsRecord = (area: StorageArea): JSONRecord<SavedSettings
       fontFamily: z.string().nullable().optional(),
       fontSize: z.string().nullable().optional(),
       model: z.string().nullable(),
+      theme: z.string().nullable().optional(),
       tier: z.string().nullable(),
     })
   )

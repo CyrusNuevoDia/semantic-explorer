@@ -1,11 +1,12 @@
 import { NumberField } from "@base-ui/react/number-field"
-import { MinusIcon, PlusIcon } from "lucide-react"
+import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from "lucide-react"
 import { useState } from "react"
 import type { ChangeEvent } from "react"
 
 import { Input } from "@/components/ui/input"
 
-import { FONT_SIZE_RANGE, fontSizeOf } from "../settings/appearance"
+import { FONT_SIZE_RANGE, fontSizeOf, themeOf } from "../settings/appearance"
+import type { Theme } from "../settings/appearance"
 import { useActions, usePanel } from "./panel-context"
 import { RowSelect, SettingsGroup, SettingsRow } from "./settings-group"
 
@@ -126,9 +127,57 @@ const FontFamily = () => {
   )
 }
 
-/** The panel's typeface and size. Each change is saved as it is made and shows at once. */
+const THEME_OPTIONS: readonly {
+  readonly icon: typeof SunIcon
+  readonly label: string
+  readonly value: Theme
+}[] = [
+  { icon: SunIcon, label: "Light", value: "light" },
+  { icon: MoonIcon, label: "Dark", value: "dark" },
+  { icon: MonitorIcon, label: "System", value: "system" },
+]
+
+const ThemePicker = () => {
+  const theme = usePanel((state) => themeOf(state.saved.theme))
+  const { saveSetting } = useActions()
+
+  return (
+    <fieldset
+      aria-label="Theme"
+      className="bg-muted/75 dark:bg-muted/60 flex h-8 items-center gap-0.5 rounded-lg border-0 p-0.5 shadow-[inset_0_0_0_1px_oklch(0_0_0/0.06)] dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.08)]"
+      data-osz-setting="theme"
+    >
+      {THEME_OPTIONS.map(({ icon: Icon, label, value }) => {
+        const active = theme === value
+        return (
+          <button
+            aria-label={label}
+            aria-pressed={active}
+            className={
+              active
+                ? "bg-card text-foreground dark:bg-foreground/12 focus-visible:ring-ring/50 flex size-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-lg)-2px)] shadow-[0_1px_2px_oklch(0_0_0/0.08)] transition-[color,background-color,box-shadow,scale] duration-150 ease-out outline-none focus-visible:ring-2 motion-safe:active:scale-[0.96] dark:shadow-none"
+                : "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex size-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-lg)-2px)] transition-[color,background-color,scale] duration-150 ease-out outline-none focus-visible:ring-2 motion-safe:active:scale-[0.96]"
+            }
+            data-osz-theme-option={value}
+            key={value}
+            onClick={() => saveSetting("theme", value === "system" ? null : value)}
+            title={label}
+            type="button"
+          >
+            <Icon aria-hidden="true" className="size-3.5" />
+          </button>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+/** The panel's theme, typeface, and size. Each change is saved as it is made and shows at once. */
 export const TypeSettings = () => (
   <SettingsGroup title="Appearance">
+    <SettingsRow label="Theme">
+      <ThemePicker />
+    </SettingsRow>
     <FontFamily />
     <SettingsRow label="Font size" labelFor="setting-font-size">
       <FontSize />

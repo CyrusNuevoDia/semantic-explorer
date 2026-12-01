@@ -1,3 +1,10 @@
+/** The panel's color scheme preference. */
+export type Theme = "system" | "light" | "dark"
+
+/** The theme to apply, from what was saved, defaulting to system. */
+export const themeOf = (saved: string | null | undefined): Theme =>
+  saved === "light" || saved === "dark" ? saved : "system"
+
 /** The panel's type size when the reader has set none, in pixels. */
 export const DEFAULT_FONT_SIZE = 17
 

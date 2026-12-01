@@ -59,14 +59,6 @@ export const UsageSettings = () => {
               </span>
               <span className="text-muted-foreground text-xs font-medium">tokens</span>
             </div>
-            {breakdown.cachedInputTokens > 0 && breakdown.cacheRate !== null ? (
-              <span
-                className="inline-flex shrink-0 items-center rounded-full bg-[oklch(0.62_0.15_162/0.12)] px-2 py-0.5 text-[0.6875rem] font-medium text-[oklch(0.42_0.13_162)] tabular-nums dark:bg-[oklch(0.70_0.14_162/0.16)] dark:text-[oklch(0.78_0.12_162)]"
-                data-osz-usage="cache-rate"
-              >
-                {breakdown.cacheRate === 0 ? "<1" : breakdown.cacheRate}% cached
-              </span>
-            ) : null}
           </div>
           <div
             aria-hidden="true"
@@ -101,7 +93,7 @@ export const UsageSettings = () => {
             count={usage.cachedInputTokens}
             dot={TONE.cached}
             id="cached-input"
-            label="Cached input"
+            label="Input (Cached)"
           />
           <Metric count={usage.outputTokens} dot={TONE.output} id="output" label="Output" />
         </dl>

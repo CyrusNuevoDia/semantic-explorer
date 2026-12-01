@@ -104,7 +104,7 @@ export const SettingsScreen = () => {
     <section
       aria-hidden={!open}
       aria-labelledby="settings-title"
-      className="dark:bg-background fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[oklch(0.965_0_0)] opacity-0 transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] not-data-[open=true]:pointer-events-none not-data-[open=true]:translate-x-1 data-[open=true]:opacity-100 data-[open=true]:duration-200 motion-reduce:translate-x-0 motion-reduce:transition-none"
+      className="dark:bg-background fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[oklch(0.965_0_0)] opacity-0 transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] not-data-[open=true]:pointer-events-none not-data-[open=true]:-translate-y-2 data-[open=true]:opacity-100 data-[open=true]:duration-200 motion-reduce:translate-y-0 motion-reduce:transition-none"
       data-open={open}
       id="settings"
       ref={screen}
