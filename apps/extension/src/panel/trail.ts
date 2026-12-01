@@ -1,3 +1,4 @@
+import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
 import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
 
 import { pageURL } from "../cache/page-cache"
@@ -16,6 +17,8 @@ export type PageNode = {
    * none of these is known.
    */
   readonly gist: string | null
+  /** True when this page joined the trail as a related-page search result. */
+  readonly related?: boolean | undefined
 }
 
 /** The most page nodes a tab keeps. Past it the earliest node that is not current goes. */
@@ -127,10 +130,15 @@ export const insertRelated = (
   let next = trail
   let anchor = after
   for (const page of pages) {
-    const url = nodeURL(page.url)
+    const url = nodeURL(preferArxivHTML(page.url))
     if (url !== null && nodeAt(next, url) === undefined) {
       const at = indexOf(next, anchor)
-      const node: PageNode = { gist: page.gist === "" ? null : page.gist, title: page.title, url }
+      const node: PageNode = {
+        gist: page.gist === "" ? null : page.gist,
+        related: true,
+        title: page.title,
+        url,
+      }
       next = next.toSpliced(at === -1 ? next.length : at + 1, 0, node)
       anchor = url
     }

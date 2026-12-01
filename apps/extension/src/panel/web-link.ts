@@ -1,12 +1,18 @@
+import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
 import type { KeyboardEvent } from "react"
 
-/** A link the model wrote, as a web address, or undefined when it is not an http(s) one. */
+/**
+ * A link the model wrote, as a web address, or undefined when it is not an http(s) one. arXiv
+ * paper links are rewritten to their `/html/` page so opening them loads readable HTML.
+ */
 export const webURL = (url: string): string | undefined => {
   if (!URL.canParse(url)) {
     return undefined
   }
   const parsed = new URL(url)
-  return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined
+  return parsed.protocol === "https:" || parsed.protocol === "http:"
+    ? preferArxivHTML(parsed.href)
+    : undefined
 }
 
 /**

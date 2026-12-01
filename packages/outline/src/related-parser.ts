@@ -1,3 +1,4 @@
+import { preferArxivHTML } from "./arxiv-url.ts"
 import { createBulletParser } from "./explore-parser.ts"
 import type { ExploreBullet, ExploreEvent } from "./explore-parser.ts"
 
@@ -46,13 +47,14 @@ export type RelatedParser = {
 /** The most pages taken from one site. */
 export const MAX_PAGES_PER_SITE = 2
 
-/** A URL as the same document: without its fragment. */
+/** A URL as the same document: without its fragment, normalizing arXiv paper links to HTML. */
 const documentOf = (url: string): string => {
-  if (!URL.canParse(url)) {
-    return url
+  const normalized = preferArxivHTML(url)
+  if (!URL.canParse(normalized)) {
+    return normalized
   }
 
-  const parsed = new URL(url)
+  const parsed = new URL(normalized)
   parsed.hash = ""
 
   return parsed.href

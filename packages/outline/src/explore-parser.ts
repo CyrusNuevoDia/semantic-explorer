@@ -1,3 +1,4 @@
+import { preferArxivHTML } from "./arxiv-url.ts"
 import { singleLine } from "./block-line.ts"
 import { MAX_UNDECIDED_CHARS, createLineFeed } from "./line-feed.ts"
 import type { LineVerdict } from "./line-feed.ts"
@@ -185,7 +186,7 @@ const cleanURL = (raw: string): string | undefined => {
     url.hash = ""
   }
 
-  return url.href
+  return preferArxivHTML(url.href)
 }
 
 const linkFrom = (title: string, rawURL: string): ExploreLink | undefined => {

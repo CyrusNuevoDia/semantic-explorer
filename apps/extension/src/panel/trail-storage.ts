@@ -12,7 +12,12 @@ type StoredTrails = {
   readonly tabs: { readonly [tabId: string]: readonly PageNode[] }
 }
 
-const nodeSchema = z.object({ gist: z.string().nullable(), title: z.string(), url: z.string() })
+const nodeSchema = z.object({
+  gist: z.string().nullable(),
+  related: z.boolean().optional(),
+  title: z.string(),
+  url: z.string(),
+})
 
 /**
  * Where the trails are kept: session storage, so a reopened panel or a restarted worker keeps

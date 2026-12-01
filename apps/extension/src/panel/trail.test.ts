@@ -64,6 +64,25 @@ describe("the trail", () => {
     expect(second.trail[2]?.gist).toBe("About https://one/")
   })
 
+  test("related arXiv /abs/ and /pdf/ links are rewritten to /html/ and deduplicated", () => {
+    const trail = [node("https://example.org/here")]
+    const inserted = insertRelated(
+      trail,
+      "https://example.org/here",
+      [
+        found("https://arxiv.org/abs/2310.06825"),
+        found("https://arxiv.org/pdf/2310.06825.pdf"),
+        found("https://arxiv.org/pdf/2401.12345v2.pdf"),
+      ],
+      "https://example.org/here"
+    )
+    expect(urls(inserted.trail)).toEqual([
+      "https://example.org/here",
+      "https://arxiv.org/html/2310.06825",
+      "https://arxiv.org/html/2401.12345v2",
+    ])
+  })
+
   test("a page that redirected on the way moves its node, or drops it when the target is known", () => {
     const trail = [node("https://a/"), node("https://old/")]
     expect(urls(redirect(trail, "https://old/", "https://new/"))).toEqual([

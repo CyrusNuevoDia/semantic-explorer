@@ -17,6 +17,7 @@ import { connectInline, onContentEvent, requestInline, requestInlineOff } from "
 import type { PanelActions } from "./controller"
 import { pointPath } from "./explore-path"
 import type { PanelState, PanelStore } from "./store"
+import { webURL } from "./web-link"
 
 /** The actions inline view asks for. */
 export type InlineActions = Pick<
@@ -45,13 +46,12 @@ const browserTransport: InlineTransport = {
   show: requestInline,
 }
 
-const isWebLink = (url: string): boolean =>
-  URL.canParse(url) && ["http:", "https:"].includes(new URL(url).protocol)
-
-const bulletOf = (text: string, link: { title: string; url: string } | undefined): InlineBullet =>
-  link !== undefined && isWebLink(link.url)
-    ? { link: { title: link.title, url: link.url }, text }
+const bulletOf = (text: string, link: { title: string; url: string } | undefined): InlineBullet => {
+  const url = link === undefined ? undefined : webURL(link.url)
+  return link !== undefined && url !== undefined
+    ? { link: { title: link.title, url }, text }
     : { text }
+}
 
 const pointsOf = (state: PanelState, start: number): InlineSection["points"] => {
   if (!state.expanded.has(start)) {
