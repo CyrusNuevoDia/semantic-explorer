@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test"
 
 import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
 
@@ -65,6 +65,8 @@ let canStart = false
 let revoking: PromiseWithResolvers<null> | null = null
 // What a tab's page reads as, when a test has changed it, and reads a test is holding back.
 const pages = new Map<number, ExtractResponse>()
+// Tabs whose page is still loading.
+const loadingTabs = new Set<number>()
 const heldReads = new Map<number, PromiseWithResolvers<ExtractResponse>>()
 // How the model answers. Null leaves every request waiting until it is aborted.
 let answer: (() => Response) | null = null
@@ -76,6 +78,8 @@ type Navigation = {
   readonly transitionQualifiers: readonly string[]
 }
 const committed = event<[Navigation]>()
+const navigationStarted = event<[Omit<Navigation, "transitionQualifiers">]>()
+const domReady = event<[Omit<Navigation, "transitionQualifiers">]>()
 const historyUpdated = event<[Navigation]>()
 const fakeChrome = {
   runtime: {
@@ -99,7 +103,10 @@ const fakeChrome = {
   storage: { local: area, session: area },
   tabs: {
     get: (id: number) =>
-      Promise.resolve({ status: "complete", url: (pages.get(id) ?? extraction(id)).url }),
+      Promise.resolve({
+        status: loadingTabs.has(id) ? "loading" : "complete",
+        url: (pages.get(id) ?? extraction(id)).url,
+      }),
     onActivated: active,
     onRemoved: { addListener: (listener: (id: number) => void) => removals.push(listener) },
     onUpdated: { addListener: (listener: (typeof changes)[number]) => changes.push(listener) },
@@ -129,7 +136,9 @@ const fakeChrome = {
     },
   },
   webNavigation: {
+    onBeforeNavigate: navigationStarted,
     onCommitted: committed,
+    onDOMContentLoaded: domReady,
     onHistoryStateUpdated: historyUpdated,
     onReferenceFragmentUpdated: event<[Navigation]>(),
   },
@@ -215,9 +224,12 @@ beforeEach(() => {
   modelSignals.length = 0
   reconsents.length = 0
   pages.clear()
+  loadingTabs.clear()
   heldReads.clear()
   active.clear()
   committed.clear()
+  navigationStarted.clear()
+  domReady.clear()
   historyUpdated.clear()
   storageChanges.clear()
   changes.length = 0
@@ -749,18 +761,36 @@ test("pages found beside a page before its first outline are kept with that outl
   expect(modelSignals.length).toBe(before + 2)
 })
 
+// The tab's document at `url` commits, showing the content of page `content`, from a navigation
+// that set out for `from`.
+const commitDocument = (
+  tabId: number,
+  url: string,
+  content: number,
+  transitionQualifiers: readonly string[] = [],
+  from = url
+): void => {
+  pages.set(tabId, { ...extraction(content), url })
+  navigationStarted.emit({ frameId: 0, tabId, url: from })
+  committed.emit({ frameId: 0, tabId, transitionQualifiers, url })
+}
+
+const loaded = (tabId: number): void => {
+  for (const listener of changes) {
+    listener(tabId, { status: "complete" }, { status: "complete" })
+  }
+}
+
 // The tab goes to `url`, showing the content of page `content`, as a link, Back or the panel does.
 const navigate = (
   tabId: number,
   url: string,
   content: number,
-  transitionQualifiers: readonly string[] = []
+  transitionQualifiers: readonly string[] = [],
+  from = url
 ): void => {
-  pages.set(tabId, { ...extraction(content), url })
-  committed.emit({ frameId: 0, tabId, transitionQualifiers, url })
-  for (const listener of changes) {
-    listener(tabId, { status: "complete" }, { status: "complete" })
-  }
+  commitDocument(tabId, url, content, transitionQualifiers, from)
+  loaded(tabId)
 }
 
 const trailOf = (store: PanelStore): string[] => store.getState().trail.map((node) => node.url)
@@ -851,6 +881,18 @@ test("a page reached by a link gets a node after the one before it, asks for not
   expect(modelSignals.length).toBe(before)
 })
 
+test("a panel that finds its tab before the account has loaded still saves the tab's trail", async () => {
+  await signedIn()
+  const { startPanel } = await import("./controller")
+  const { panelStatus } = await import("./status")
+  const first = createPanelStore()
+  startPanel(first, parseSwitches("?tabId=86"))
+  await settled(() => panelStatus(first.getState()).status === "idle")
+  await Bun.sleep(20)
+
+  expect(values.get("panel.trails")).toContain("https://example.com/86")
+})
+
 // What asked for the latest run start.
 const trigger = (): string => {
   const entry = performance.getEntriesByName("osz:run-start").at(-1)
@@ -890,7 +932,11 @@ test("each run start says what asked for it, and regenerating keeps the page in 
   expect(trigger()).toBe("outline")
 })
 
-const commit = (url: string, qualifiers: readonly string[] = []) => ({ qualifiers, url })
+const commit = (url: string, qualifiers: readonly string[] = [], from: string | null = url) => ({
+  from,
+  qualifiers,
+  url,
+})
 
 test("a click owed to a document is spent only on that document, once, while fresh", async () => {
   const { carryOwed } = await import("./controller")
@@ -908,10 +954,21 @@ test("a click owed to a document is spent only on that document, once, while fre
     to: null,
   })
   expect(
-    carryOwed(opened, commit("https://example.org/b2", ["server_redirect"]), 2000)
+    carryOwed(
+      opened,
+      commit("https://example.org/b2", ["server_redirect"], "https://example.org/b"),
+      2000
+    )
   ).not.toBeNull()
-  // Another navigation the reader made before the opened page committed.
+  // Another navigation the reader made before the opened page committed, redirected or not.
   expect(carryOwed(opened, commit("https://example.org/c"), 2000)).toBeNull()
+  expect(
+    carryOwed(
+      opened,
+      commit("https://example.org/d", ["server_redirect"], "https://example.org/c"),
+      2000
+    )
+  ).toBeNull()
   expect(carryOwed(opened, commit("https://example.org/b"), 1000 + 15_000)).toBeNull()
 
   // A toolbar click goes to the next document, then only through redirects.
@@ -922,6 +979,24 @@ test("a click owed to a document is spent only on that document, once, while fre
     landed && carryOwed(landed, commit("https://example.org/hop", ["client_redirect"]), 2000)
   ).not.toBeNull()
   expect(landed && carryOwed(landed, commit("https://example.org/typed"), 2000)).toBeNull()
+  // A redirect the page makes that then redirects on the server is still the page's; another
+  // navigation that redirects is not.
+  expect(
+    landed &&
+      carryOwed(
+        landed,
+        commit("https://example.org/hop2", ["client_redirect", "server_redirect"]),
+        2000
+      )
+  ).not.toBeNull()
+  expect(
+    landed &&
+      carryOwed(
+        landed,
+        commit("https://example.org/d", ["server_redirect"], "https://example.org/c"),
+        2000
+      )
+  ).toBeNull()
 })
 
 test("a node's click is not spent by another navigation, a refused tab update or a later route", async () => {
@@ -949,6 +1024,15 @@ test("a node's click is not spent by another navigation, a refused tab update or
   expect(modelSignals.length).toBe(before)
   expect(trailOf(store)).toContain("https://example.org/b")
 
+  // Nor when where they went redirects on the server.
+  actions.openPage("https://example.org/b")
+  navigate(101, "https://example.org/e", 106, ["server_redirect"], "https://example.org/d")
+  await settled(() => store.getState().currentURL === "https://example.org/e")
+  await settled(() => status() === "idle")
+  await Bun.sleep(20)
+  expect(modelSignals.length).toBe(before)
+  expect(trigger()).toBe("none")
+
   // The tab refused to go: a later visit to that page by hand is not outlined either.
   actions.openPage("https://example.org/refused")
   await Bun.sleep(5)
@@ -961,7 +1045,7 @@ test("a node's click is not spent by another navigation, a refused tab update or
   // A server redirect of the opened page is the page: outlined once, and its node moves there,
   // here onto a node the trail already had, which is not left twice.
   actions.openPage("https://example.org/old")
-  navigate(101, "https://example.org/new", 105, ["server_redirect"])
+  navigate(101, "https://example.org/new", 105, ["server_redirect"], "https://example.org/old")
   await settled(() => status() === "outlining" || status() === "ready")
   await settled(() => status() === "ready")
   expect(modelSignals.length).toBe(before + 1)
@@ -969,6 +1053,109 @@ test("a node's click is not spent by another navigation, a refused tab update or
   expect(trailOf(store).filter((url) => url === "https://example.org/new")).toEqual([
     "https://example.org/new",
   ])
+})
+
+test("a node's click outlines its page however slowly it loads, early when the load holds it up", async () => {
+  await signedIn()
+  answer = outlined
+  const { actions, status, store } = await open(111, "?cache=0")
+  await settled(() => status() === "idle")
+  store.setState({
+    trail: [
+      { gist: null, title: "Page 111", url: "https://example.com/111" },
+      { gist: "Slow.", title: "Slow", url: "https://example.org/slow" },
+      { gist: "Held.", title: "Held", url: "https://example.org/held" },
+    ],
+  })
+  const before = modelSignals.length
+
+  // The opened page commits at once and finishes loading long past the click's window.
+  actions.openPage("https://example.org/slow")
+  commitDocument(111, "https://example.org/slow", 112)
+  setSystemTime(new Date(Date.now() + 60_000))
+  try {
+    loaded(111)
+    await settled(() => status() === "ready")
+  } finally {
+    setSystemTime()
+  }
+  expect(trigger()).toBe("open-page")
+  expect(modelSignals.length).toBe(before + 1)
+
+  // Its DOM is ready but its load event is held up: it is read and outlined as it is, and
+  // finishing the load later asks for nothing more.
+  actions.openPage("https://example.org/held")
+  commitDocument(111, "https://example.org/held", 113)
+  domReady.emit({ frameId: 0, tabId: 111, url: "https://example.org/held" })
+  await Bun.sleep(1000)
+  expect(status()).toBe("extracting")
+  await settled(() => status() === "ready", 400)
+  expect(trigger()).toBe("open-page")
+  loaded(111)
+  await Bun.sleep(20)
+  expect(status()).toBe("ready")
+  expect(modelSignals.length).toBe(before + 2)
+})
+
+test("a page with nothing to outline that redirects on its own passes the click on; a page outlined for it does not", async () => {
+  await signedIn()
+  answer = outlined
+  const { actions, status, store } = await open(116, "?cache=0")
+  await settled(() => status() === "idle")
+  store.setState({
+    trail: [
+      { gist: null, title: "Page 116", url: "https://example.com/116" },
+      { gist: "Gate.", title: "Gate", url: "https://example.org/gate" },
+      { gist: "Said.", title: "Said", url: "https://example.org/said" },
+    ],
+  })
+  const before = modelSignals.length
+
+  // A meta refresh fires once the empty page has loaded and been read.
+  actions.openPage("https://example.org/gate")
+  commitDocument(116, "https://example.org/gate", 117)
+  pages.set(116, { ...extraction(117), blocks: [], url: "https://example.org/gate" })
+  loaded(116)
+  await settled(() => status() === "empty")
+  navigate(116, "https://example.org/inside", 118, ["client_redirect"])
+  await settled(() => store.getState().currentURL === "https://example.org/inside")
+  await settled(() => status() === "ready")
+  expect(trigger()).toBe("open-page")
+  expect(modelSignals.length).toBe(before + 1)
+
+  actions.openPage("https://example.org/said")
+  navigate(116, "https://example.org/said", 119)
+  await settled(() => status() === "ready")
+  navigate(116, "https://example.org/after", 120, ["client_redirect"])
+  await settled(() => store.getState().currentURL === "https://example.org/after")
+  await settled(() => status() === "idle")
+  await Bun.sleep(20)
+  expect(modelSignals.length).toBe(before + 2)
+})
+
+test("a run started on a page still loading is not started again by its load long after the click", async () => {
+  await signedIn()
+  answer = outlined
+  const { status } = await open(121, "?cache=0")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+  loadingTabs.add(121)
+  await click(121)
+  await settled(() => status() === "ready")
+  expect(modelSignals.length).toBe(before + 1)
+
+  // The page fills in and finishes loading a minute later.
+  loadingTabs.delete(121)
+  pages.set(121, { ...extraction(122), url: "https://example.com/121" })
+  setSystemTime(new Date(Date.now() + 60_000))
+  try {
+    loaded(121)
+    await Bun.sleep(20)
+  } finally {
+    setSystemTime()
+  }
+  expect(status()).not.toBe("outlining")
+  expect(modelSignals.length).toBe(before + 1)
 })
 
 test("a run in progress does not carry over to another query of the same path with other content", async () => {

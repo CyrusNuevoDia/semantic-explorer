@@ -150,16 +150,23 @@ const MODEL_LIST_FRESH_MS = 60_000
 const SETTLE_MS = 500
 
 /**
- * How long a run asked for on a page that was still loading stays owed to whatever that tab
- * loads. Redirect hops happen within moments of the click; a navigation long after it is the
- * user going somewhere else.
+ * How long after the click a document can commit and still take the run it asked for. Redirect
+ * hops happen within moments of the click; a navigation long after it is the user going somewhere
+ * else. A document that committed in time keeps the run however long it then takes to load.
  */
 const OWED_FRESH_MS = 15_000
 
 /**
+ * How long after its DOM is ready a document a click is owed to is read, if it has not finished
+ * loading by then. One slow image or script can hold a page's load event for a minute, and the
+ * reader who clicked would wait that long for the outline. Finishing the load reads it again.
+ */
+const LATE_LOAD_MS = 2000
+
+/**
  * A run a click asked for that is owed to a document the tab has yet to load. It is bound to the
  * tab (it goes when the panel follows another tab) and to where the click was going, it is spent
- * once, and it expires `OWED_FRESH_MS` after the click.
+ * once, and only a document that commits within `OWED_FRESH_MS` of the click can take it.
  */
 type Owed = {
   readonly preparation: Preparation
@@ -171,29 +178,39 @@ type Owed = {
   readonly committed: boolean
 }
 
-/** A document committing in the tab: where, and how Chrome says it got there. */
-type Commit = { readonly url: string; readonly qualifiers: readonly string[] }
+/**
+ * A document committing in the tab: where, how Chrome says it got there, and the node URL its
+ * navigation set out for (null when it was not seen to start).
+ */
+type Commit = {
+  readonly url: string
+  readonly qualifiers: readonly string[]
+  readonly from: string | null
+}
 
 /**
  * What an owed run becomes when a document commits. The first document is the one a click was
- * for: the opened page itself or the server redirect of its navigation, or for a toolbar click
- * whatever the tab loads next. Later documents get it only as a redirect from that one. Anything
- * else, or a stale click, spends it.
+ * for: the opened page itself or a server redirect of the navigation to it, or for a toolbar click
+ * whatever the tab loads next. Later documents get it only as a redirect that one makes. Anything
+ * else, or a stale click, spends it. Another navigation that redirects is not the opened page's
+ * redirect, so a server redirect counts only for the navigation that set out for `owed.to`.
  */
 export const carryOwed = (owed: Owed, commit: Commit, now: number): Owed | null => {
   if (now - owed.at >= OWED_FRESH_MS) {
     return null
   }
-  const serverRedirect = commit.qualifiers.includes("server_redirect")
   if (owed.to !== null) {
-    return nodeURL(commit.url) === owed.to || serverRedirect
+    const redirected = commit.qualifiers.includes("server_redirect") && commit.from === owed.to
+    return nodeURL(commit.url) === owed.to || redirected
       ? { ...owed, committed: true, to: null }
       : null
   }
   if (!owed.committed) {
     return { ...owed, committed: true }
   }
-  return serverRedirect || commit.qualifiers.includes("client_redirect") ? owed : null
+  // A redirect the page makes says so, even when it then redirects on the server. A server
+  // redirect alone is another navigation's.
+  return commit.qualifiers.includes("client_redirect") ? owed : null
 }
 
 // The view a preparation keeps, and the content it keeps it for.
@@ -315,6 +332,13 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // is owed again to the page that finishes loading, with the click that asked for it, so a
   // redirect hop or a page read half-loaded does not lose the click's run.
   let owed: Owed | null = null
+  // The click the page on screen was read for, until a run starts for it. A page that redirects
+  // on its own once loaded (a meta refresh, a script) and had nothing to outline passes the click
+  // on, as a redirect hop would; once a run has gone out for it, it does not.
+  let readFor: Owed | null = null
+  // The node URL the tab's latest navigation set out for.
+  let navigatingTo: string | null = null
+  let lateRead: ReturnType<typeof setTimeout> | undefined
   // An outline was started for the page on screen, so trying again means outlining again.
   let outlineStarted = false
   // The page on screen was prepared for a toolbar click.
@@ -592,6 +616,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     refreshStaleModels()
     if (wantsRun && account.canCallModels) {
       wantsRun = false
+      readFor = null
       outlineStarted = true
       await created.outline()
     }
@@ -638,6 +663,12 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // Everything that depends on the account or the settings waits for this once.
   const ready = load()
 
+  // Forgets the click a run was owed to, as leaving the tab or the account does.
+  const forgetClick = (): void => {
+    owed = null
+    readFor = null
+  }
+
   const cancelSettle = (): void => {
     clearTimeout(settling)
     settling = undefined
@@ -655,8 +686,11 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     store.setState({ currentURL: target, trail: arriveAt(trail, currentURL, target, title) })
   }
 
-  // Shows the tab's saved trail, with the page it is on now in it.
+  // Shows the tab's saved trail, with the page it is on now in it. The trail belongs to the
+  // account, so it waits for the account to be known; read before that, it would be no one's,
+  // and nothing the tab does would be saved.
   const loadTrail = async (tabId: number): Promise<void> => {
+    await ready
     const { account } = store.getState()
     const accountId = account.state === "signed-in" ? account.accountId : null
     const saved = accountId === null ? [] : await trails.read(accountId, tabId).catch(() => [])
@@ -804,7 +838,8 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       return
     }
     wantsRun = false
-    owed = null
+    forgetClick()
+    clearTimeout(lateRead)
     detach(setScrollSyncFor(previous, false))
     trailOf = null
     store.setState({ currentURL: null, tabId, trail: [], view: NO_PAGE.view })
@@ -822,7 +857,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     if (account.state === "signed-out") {
       wantsRun = false
       afterSignIn = null
-      owed = null
+      forgetClick()
       if (inFlight !== null) {
         detach(prepare({ ...NOTHING_ASKED, quiet: false }))
       }
@@ -917,7 +952,8 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       const at = inFlight.click?.at ?? Date.now()
       return { at, committed: true, preparation: inFlight, to: null }
     }
-    const carried = owed === null ? null : carryOwed(owed, commit, Date.now())
+    const pending = owed ?? readFor
+    const carried = pending === null ? null : carryOwed(pending, commit, Date.now())
     if (carried !== null) {
       return carried
     }
@@ -946,9 +982,16 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     }
     // A new document. What is on screen is about the old one, so it goes now, and the new one is
     // read once it has loaded.
-    const commit: Commit = { qualifiers: details.transitionQualifiers, url: details.url }
+    const commit: Commit = {
+      from: navigatingTo,
+      qualifiers: details.transitionQualifiers,
+      url: details.url,
+    }
     const opened = owed?.to ?? null
     owed = owedToNewDocument(commit)
+    readFor = null
+    navigatingTo = null
+    clearTimeout(lateRead)
     preparations += 1
     inFlight = null
     wantsRun = false
@@ -959,6 +1002,12 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       store.setState((state) => ({ trail: redirect(state.trail, opened, landed) }))
     }
     arrive(details.url, null)
+  })
+
+  chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+    if (isTargetFrame(details)) {
+      navigatingTo = nodeURL(details.url)
+    }
   })
 
   // The URL changed inside the same document. Nothing is known yet about the content, so nothing
@@ -972,30 +1021,60 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   chrome.webNavigation.onHistoryStateUpdated.addListener(settleSoon)
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(settleSoon)
 
+  // Reads the tab's document once it has loaded, or once it has kept a click waiting too long.
+  // Also how a document change that was not seen as a commit is caught: the read finds other
+  // content and the page starts over.
+  // A click is spent here on the document it was for, once. A document read for the first time
+  // takes it however slowly it loaded: it took the click by committing in time, and any other
+  // document would have committed since. A document read again, after a run was started on it
+  // half-loaded, takes it only while it is fresh. The page being left can finish loading before
+  // the opened one commits; that spends nothing.
+  const readLoaded = (): void => {
+    clearTimeout(lateRead)
+    if (owed?.to !== null && owed !== null) {
+      detach(prepare({ ...NOTHING_ASKED, quiet: true, run: wantsRun }))
+      return
+    }
+    const unread = store.getState().page.state !== "extracted"
+    const taken = owed !== null && (unread || Date.now() - owed.at < OWED_FRESH_MS) ? owed : null
+    const asked = taken?.preparation ?? NOTHING_ASKED
+    readFor = unread ? taken : null
+    owed = null
+    detach(prepare({ ...asked, quiet: true, run: wantsRun || asked.run }))
+  }
+
+  // Only a document a click is waiting on is read before it has loaded.
+  const clickWaits = (): boolean =>
+    owed !== null &&
+    owed.to === null &&
+    inFlight === null &&
+    store.getState().page.state !== "extracted"
+
+  chrome.webNavigation.onDOMContentLoaded.addListener((details) => {
+    if (isTargetFrame(details) && clickWaits()) {
+      clearTimeout(lateRead)
+      lateRead = setTimeout(() => {
+        if (clickWaits()) {
+          readLoaded()
+        }
+      }, LATE_LOAD_MS)
+    }
+  })
+
   chrome.tabs.onUpdated.addListener((tabId, change) => {
     if (tabId !== store.getState().tabId) {
       return
     }
     if (change.discarded) {
-      owed = null
+      clearTimeout(lateRead)
+      forgetClick()
       preparations += 1
       inFlight = null
       wantsRun = false
       resetPage()
       store.setState({ page: { reason: "discarded", state: "restricted" } })
     } else if (change.status === "complete") {
-      // Also how a document change that was not seen as a commit is caught: the read finds other
-      // content and the page starts over.
-      // A click is spent on the document it was for, once, and only while it is fresh. The page
-      // being left can finish loading before the opened one commits; that spends nothing.
-      if (owed?.to !== null && owed !== null) {
-        detach(prepare({ ...NOTHING_ASKED, quiet: true, run: wantsRun }))
-        return
-      }
-      const fresh = owed !== null && Date.now() - owed.at < OWED_FRESH_MS
-      const asked = fresh && owed !== null ? owed.preparation : NOTHING_ASKED
-      owed = null
-      detach(prepare({ ...asked, quiet: true, run: wantsRun || asked.run }))
+      readLoaded()
     }
   })
 
@@ -1191,7 +1270,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       detach(prepare({ ...NOTHING_ASKED, quiet: false }))
     }
     wantsRun = false
-    owed = null
+    forgetClick()
     cancelListing()
     generation += 1
     endSession()
@@ -1289,7 +1368,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       void chrome.tabs.update(tabId, { url: target }).catch(() => {
         // The tab never went; the click is not left for another navigation to spend.
         if (owed === opening) {
-          owed = null
+          forgetClick()
         }
       })
     },
