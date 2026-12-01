@@ -27,9 +27,17 @@ export type AccountState =
       readonly canCallModels: boolean
     }
 
+/** What a page's content is being waited for: a bot check to pass, or the page to render it. */
+export type WaitReason = "check" | "loading"
+
 /** The page in the target tab, as extracted. */
 export type PageState =
   | { readonly state: "extracting" }
+  /**
+   * A click asked for an outline and the page is not showing its content yet: a bot check stands
+   * in front of it, or it is still rendering its text.
+   */
+  | { readonly state: "waiting"; readonly reason: WaitReason }
   /** The tab closed, was discarded, or shows a page extensions cannot read. */
   | { readonly state: "restricted"; readonly reason?: "closed" | "discarded" }
   | { readonly state: "empty" }

@@ -60,15 +60,6 @@ export const PageTitle = () => {
   )
 }
 
-const IdleNotice = () => {
-  const { outline } = useActions()
-  return (
-    <Button className={PRIMARY} data-osz-action="outline" onClick={outline}>
-      Outline this page
-    </Button>
-  )
-}
-
 // Where a notice sits: at the column a page's title takes in the tree (8 px of gutter and the dot's
 // 24 px slot), or, under a page's node in the tree, at the text column, like every other line.
 const PLACE =
@@ -173,9 +164,21 @@ const RestrictedNotice = () => {
   )
 }
 
+// The outline waits for the page; Stop in the bar ends the wait.
+const WaitingNotice = () => {
+  const check = usePanel((state) => state.page.state === "waiting" && state.page.reason === "check")
+  return (
+    <p className="text-muted-foreground flex items-center gap-2">
+      <Spinner aria-hidden="true" />
+      {check ? "Waiting for the site’s check to pass…" : "Waiting for the page to load…"}
+    </p>
+  )
+}
+
 /**
  * What the panel has to say about its status: an explanation, and the control that moves things
- * on. `ready` needs no words; the outline is the message.
+ * on. `ready` needs no words; the outline is the message. Nor does `idle`: the page's node is
+ * closed, and going into it outlines it.
  */
 export const Notice = ({
   error,
@@ -186,7 +189,7 @@ export const Notice = ({
 }) => {
   const { retry } = useActions()
   // A finished outline is its own message, and a run under way is shown in the header.
-  if (status === "ready" || status === "outlining") {
+  if (status === "ready" || status === "outlining" || status === "idle") {
     return null
   }
   if (status === "error") {
@@ -216,7 +219,7 @@ export const Notice = ({
           Reading the page…
         </p>
       ) : null}
-      {status === "idle" ? <IdleNotice /> : null}
+      {status === "waiting" ? <WaitingNotice /> : null}
       {/* A page with no text is not a failure, so its way on is not the loud control. */}
       {status === "empty" ? (
         <>

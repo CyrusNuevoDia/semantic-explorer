@@ -23,6 +23,8 @@ export const bodyOf = accessor(Document.prototype, "body")
 export const rootOf = accessor(Document.prototype, "documentElement")
 /** The document title used as outline metadata. */
 export const titleOf = accessor(Document.prototype, "title")
+/** Whether the document is still loading. */
+export const readyStateOf = accessor(Document.prototype, "readyState")
 /** The document's scrolling element. */
 export const scrollingElementOf = accessor(Document.prototype, "scrollingElement")
 /** The document's adopted sheets, shared with the page. */

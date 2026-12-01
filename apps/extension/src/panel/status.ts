@@ -8,6 +8,7 @@ export type PanelStatus =
   | "signed-out"
   | "idle"
   | "extracting"
+  | "waiting"
   | "outlining"
   | "ready"
   | "empty"
@@ -53,7 +54,7 @@ export const panelStatus = (
     return report(run.state)
   }
   // The page is read but its cached outline has not been looked up yet. Offering to outline it
-  // now would flash a button that a cache hit takes away again.
+  // now would close its node, only for a cache hit to open it again.
   if (cache === null) {
     return report("extracting")
   }

@@ -47,12 +47,12 @@ import { createMarks } from "./marks"
 import { decodeImage, fetchImage } from "./page-images"
 import { belowFailure, createPageSession } from "./page-session"
 import type { PageSession } from "./page-session"
-import { readPage, showsPDF } from "./page-source"
+import { awaitPage, readPage, showsPDF } from "./page-source"
 import type { PageRead } from "./page-source"
 import { pageTitle } from "./page-title"
 import { errorActions } from "./status"
 import { currentNode, NO_PAGE } from "./store"
-import type { AccountState, PanelState, PanelStore, View } from "./store"
+import type { AccountState, PanelState, PanelStore, View, WaitReason } from "./store"
 import type { Switches } from "./switches"
 import { arriveAt, nodeAt, nodeURL, redirect } from "./trail"
 import { trailStorage } from "./trail-storage"
@@ -69,7 +69,10 @@ export type PanelActions = {
   readonly outline: () => void
   /** Outlines the page again, past the cached outline, and replaces it when the new one is done. */
   readonly regenerate: () => void
-  /** Stops the outline run under way, keeping what has arrived. */
+  /**
+   * Stops the outline run under way, keeping what has arrived; or, while a click's outline waits
+   * for the page's content, stops waiting and shows the page as it is.
+   */
   readonly stop: () => void
   /** Tries again whatever last failed. */
   readonly retry: () => void
@@ -213,6 +216,71 @@ export const carryOwed = (owed: Owed, commit: Commit, now: number): Owed | null 
   return commit.qualifiers.includes("client_redirect") ? owed : null
 }
 
+/**
+ * How long after a click its outline waits for the page's content: a bot check to pass, or the
+ * page to render its text. A check that passes by itself takes a few seconds; one a person has to
+ * solve (notice it, tick the box, pick the pictures, sometimes twice) takes tens of seconds.
+ * Ninety covers that with room, and is short enough that an outline nobody is waiting for any
+ * more does not start minutes after the click.
+ */
+export const CONTENT_WAIT_MS = 90_000
+
+/**
+ * The longest a page with little text and no bot check is waited on before it is outlined as it
+ * is. The page going quiet ends the wait sooner; this bounds a page that never does.
+ */
+const THIN_WAIT_MS = 10_000
+
+/**
+ * A click's outline waiting for the page's content. It lasts across the documents a bot check
+ * loads at the page's own address, and ends when the content is there, `CONTENT_WAIT_MS` after
+ * the click, on Stop, or when the tab goes anywhere else.
+ */
+type Waiting = {
+  readonly preparation: Preparation
+  /** When the click was made. Never renewed. */
+  readonly at: number
+  /** The waited page's origin and path, as `addressOf` gives them. */
+  readonly page: string
+  readonly reason: WaitReason
+}
+
+// The origin and path of a URL: the page itself, whatever tokens a bot check adds to and strips
+// from its query while it runs.
+const addressOf = (url: string): string => {
+  const parsed = URL.canParse(url) ? new URL(url) : null
+  return parsed === null ? url : `${parsed.origin}${parsed.pathname}`
+}
+
+const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).origin : null)
+
+/**
+ * Whether a document committing in the tab carries on a click's wait for content: the waited page
+ * again (a check reloading it, or posting its answer to it), a redirect the check page makes on
+ * its own site, or the server redirecting a navigation that set out for the waited page. A link
+ * or a typed address elsewhere, another site, or a commit after the deadline ends it.
+ */
+export const continuesWait = (
+  wait: Pick<Waiting, "at" | "page">,
+  commit: Commit,
+  now: number
+): boolean => {
+  if (now - wait.at >= CONTENT_WAIT_MS) {
+    return false
+  }
+  if (addressOf(commit.url) === wait.page) {
+    return true
+  }
+  if (originOf(commit.url) !== originOf(wait.page)) {
+    return false
+  }
+  const redirected =
+    commit.qualifiers.includes("server_redirect") &&
+    commit.from !== null &&
+    addressOf(commit.from) === wait.page
+  return redirected || commit.qualifiers.includes("client_redirect")
+}
+
 // The view a preparation keeps, and the content it keeps it for.
 type KeptView = { readonly view: View; readonly fingerprint: string | null }
 
@@ -339,6 +407,13 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // The node URL the tab's latest navigation set out for.
   let navigatingTo: string | null = null
   let lateRead: ReturnType<typeof setTimeout> | undefined
+  // A click's outline waiting for the page's content, and the timer that ends the wait.
+  let waiting: Waiting | null = null
+  let waitDeadline: ReturnType<typeof setTimeout> | undefined
+  // The address whose wait ended without its content (its time ran out, or the reader stopped
+  // it). Asking again there outlines the page as it is: whatever was waited for did not come, and
+  // a short page with a captcha form on it would otherwise never be outlined.
+  let waitedOut: string | null = null
   // An outline was started for the page on screen, so trying again means outlining again.
   let outlineStarted = false
   // The page on screen was prepared for a toolbar click.
@@ -663,10 +738,16 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // Everything that depends on the account or the settings waits for this once.
   const ready = load()
 
+  const forgetWait = (): void => {
+    clearTimeout(waitDeadline)
+    waiting = null
+  }
+
   // Forgets the click a run was owed to, as leaving the tab or the account does.
   const forgetClick = (): void => {
     owed = null
     readFor = null
+    forgetWait()
   }
 
   const cancelSettle = (): void => {
@@ -675,15 +756,19 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   }
 
   // The tab is at `url` now: its node becomes current, and a page not in the trail gets one, right
-  // after the page the reader came from. `title` is the page's own, once it has been read.
-  const arrive = (url: string, title: string | null): void => {
+  // after the page the reader came from. `title` and `description` are the page's own, once it has
+  // been read.
+  const arrive = (url: string, title: string | null, description = ""): void => {
     const target = nodeURL(url)
     const { currentURL, trail } = store.getState()
     if (target === null) {
       store.setState({ currentURL: null })
       return
     }
-    store.setState({ currentURL: target, trail: arriveAt(trail, currentURL, target, title) })
+    store.setState({
+      currentURL: target,
+      trail: arriveAt(trail, currentURL, target, title, description),
+    })
   }
 
   // Shows the tab's saved trail, with the page it is on now in it. The trail belongs to the
@@ -701,9 +786,17 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     trailOf = accountId === null ? null : tabId
     store.setState((state) => ({
       trail:
+        // The page may have been read before the saved trail came, so its node keeps what it
+        // learned then.
         state.currentURL === null
           ? saved
-          : arriveAt(saved, null, state.currentURL, currentNode(state)?.title ?? null),
+          : arriveAt(
+              saved,
+              null,
+              state.currentURL,
+              currentNode(state)?.title ?? null,
+              currentNode(state)?.gist ?? ""
+            ),
     }))
   }
 
@@ -732,7 +825,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       return false
     }
     if (pageURL(extraction.url) !== pageURL(shown.url)) {
-      arrive(extraction.url, pageTitle(extraction.title))
+      arrive(extraction.url, pageTitle(extraction.title), extraction.description)
       store.setState({ page: { ...shown, url: extraction.url } })
       pageSession?.rekey(entryFor?.(extraction.url) ?? null, {
         title: extraction.title,
@@ -751,15 +844,111 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     return { fingerprint: page.state === "extracted" ? page.fingerprint : null, view }
   }
 
+  // The wait for a click's content ended without it: its time ran out, or the reader stopped it.
+  // The page is shown as it is, and nothing is outlined until asked for again.
+  const endWait = (): void => {
+    if (waiting === null) {
+      return
+    }
+    waitedOut = waiting.page
+    forgetClick()
+    wantsRun = false
+    detach(prepare({ ...NOTHING_ASKED, quiet: false }))
+  }
+
+  // For a run a click asked for: the page as read once its content is there, waiting for it as
+  // long as the click allows. A read that is unreadable, ready, or of a page already waited out is
+  // used as it is, and so is a thin one the page has finished rendering. Null when this
+  // preparation was overtaken, the page went away mid-wait (its next document carries the wait
+  // on), or the wait ran out.
+  // Whether the outline of `extraction` is cached for the account and model the panel would use.
+  const isCached = async (extraction: ExtractResponse): Promise<boolean> => {
+    const { account } = store.getState()
+    const resolved = settings()
+    if (cache === null || account.state !== "signed-in" || resolved === null) {
+      return false
+    }
+    const entry = cache.entry({
+      accountId: account.accountId,
+      fingerprint: extraction.fingerprint,
+      model: resolved.model.slug,
+      promptVersion: `${await PROMPT_VERSION}/${plan.maxWindows}`,
+      url: extraction.url,
+    })
+    // Storage that cannot be read holds no outline to show.
+    return (await entry.read().catch(() => null)) !== null
+  }
+
+  // Whether a read is as good as the page gets: its content is there, the reader already waited
+  // this address out, or a thin page has finished rendering.
+  const isSettled = ({ readiness, url }: ExtractResponse, waited: boolean): boolean =>
+    readiness === "ready" || addressOf(url) === waitedOut || (waited && readiness === "thin")
+
+  const awaitContent = async (
+    tabId: number,
+    read: PageRead,
+    preparation: Preparation,
+    mine: number,
+    waited = false
+  ): Promise<PageRead | null> => {
+    if (!read.readable || isSettled(read.extraction, waited)) {
+      forgetWait()
+      return read
+    }
+    const { readiness, url } = read.extraction
+    const page = addressOf(url)
+    // Only a read that would spend a request waits. A cached outline shows at once, as a cached
+    // revisit must (in well under 150 ms); a shell that matched the cache is a cache miss later.
+    if (!waited && !preparation.fresh && (await isCached(read.extraction))) {
+      return mine === preparations ? read : null
+    }
+    const at = waiting?.at ?? preparation.click?.at ?? Date.now()
+    const left = at + CONTENT_WAIT_MS - Date.now()
+    if (left <= 0) {
+      // A page that took the whole wait to load at all is read as it is.
+      if (waiting === null) {
+        return read
+      }
+      endWait()
+      return null
+    }
+    if (waiting === null) {
+      waitDeadline = setTimeout(endWait, left)
+    }
+    const reason = readiness === "challenge" ? "check" : "loading"
+    waiting = { at, page, preparation, reason }
+    resetPage()
+    store.setState({ page: { reason, state: "waiting" } })
+    const next = await awaitPage(tabId, reason === "check" ? left : Math.min(left, THIN_WAIT_MS))
+    // Whatever ended the wait meanwhile (leaving the tab, signing out) took the click with it.
+    if (mine !== preparations || next === null || waiting === null) {
+      return null
+    }
+    return awaitContent(tabId, { extraction: next, readable: true }, preparation, mine, true)
+  }
+
+  // What a preparation acts on. A click waiting for content owns every read of the page until it
+  // has it. Otherwise the page finishing its load can overtake the preparation a click started,
+  // and what the click asked for carries over to the page as loaded.
+  const preparationFor = (asked: Preparation): Preparation => {
+    if (waiting !== null) {
+      return { ...waiting.preparation, quiet: true }
+    }
+    return asked.quiet && inFlight !== null
+      ? { ...inFlight, run: asked.run || inFlight.run }
+      : asked
+  }
+
   const prepare = async (asked: Preparation): Promise<void> => {
     const { tabId } = store.getState()
     preparations += 1
     const mine = preparations
     const startedAt = performance.now()
-    // The page finishing its load can overtake the preparation a click started. What the click
-    // asked for then carries over to the page as loaded.
-    const preparation =
-      asked.quiet && inFlight !== null ? { ...inFlight, run: asked.run || inFlight.run } : asked
+    if (!asked.quiet) {
+      // Something was asked for again: an earlier click's wait for content is over.
+      forgetWait()
+    }
+    const preparation = preparationFor(asked)
     inFlight = preparation
     const kept = viewKept()
     if (!preparation.quiet) {
@@ -770,12 +959,16 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       store.setState({ page: { state: "restricted" } })
       return
     }
-    const [read, loading] = await Promise.all([readPage(tabId), isLoading(tabId), ready])
+    const [first, loading] = await Promise.all([readPage(tabId), isLoading(tabId), ready])
     if (mine !== preparations) {
       return
     }
     inFlight = null
-    if (preparation.quiet && read.readable && keepsPage(read.extraction)) {
+    if (preparation.quiet && first.readable && keepsPage(first.extraction)) {
+      return
+    }
+    const read = preparation.run ? await awaitContent(tabId, first, preparation, mine) : first
+    if (read === null) {
       return
     }
     resetPage(viewAfterRead(kept, read))
@@ -792,7 +985,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       store.setState({ page: { state: "restricted" } })
       return
     }
-    const { blocks, durationMs, fingerprint, title, url } = read.extraction
+    const { blocks, description, durationMs, fingerprint, title, url } = read.extraction
     marks.mark("osz:extracted", { blocks: blocks.length, durationMs })
     if (blocks.length === 0) {
       const restricted = await showsPDF(tabId)
@@ -805,7 +998,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       preparation.run && loading
         ? { at: preparation.click?.at ?? Date.now(), committed: true, preparation, to: null }
         : null
-    arrive(url, pageTitle(title))
+    arrive(url, pageTitle(title), description)
     store.setState({ page: { blocks, fingerprint, state: "extracted", title, url } })
     syncScroll()
     await openSession(preparation.fresh)
@@ -855,10 +1048,13 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       return
     }
     if (account.state === "signed-out") {
+      // A read under way, or a wait for content, would otherwise finish into a run for the click
+      // the account took with it.
+      const reading = inFlight !== null || waiting !== null
       wantsRun = false
       afterSignIn = null
       forgetClick()
-      if (inFlight !== null) {
+      if (reading) {
         detach(prepare({ ...NOTHING_ASKED, quiet: false }))
       }
     }
@@ -935,6 +1131,14 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       return
     }
     const tab = await chrome.tabs.get(tabId)
+    if (waiting !== null) {
+      // A bot check adds tokens to its address and strips them again; what it renders is the
+      // content script's to watch. Another route is the reader moving on, and ends the wait.
+      if (addressOf(tab.url ?? "") === waiting.page) {
+        return
+      }
+      forgetWait()
+    }
     const carried =
       page.state === "extracted" &&
       sessionPath === pathOf(tab.url ?? "") &&
@@ -948,6 +1152,15 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // loaded page the reader then leaves does not.
   const owedToNewDocument = (commit: Commit): Owed | null => {
     const { page, run } = store.getState()
+    // A click waiting for content goes only where its wait goes, however long it has waited.
+    if (waiting !== null) {
+      if (!continuesWait(waiting, commit, Date.now())) {
+        forgetWait()
+        return null
+      }
+      const { at, preparation } = waiting
+      return { at, committed: true, preparation, to: null }
+    }
     if (inFlight?.run === true) {
       const at = inFlight.click?.at ?? Date.now()
       return { at, committed: true, preparation: inFlight, to: null }
@@ -996,6 +1209,12 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     inFlight = null
     wantsRun = false
     resetPage()
+    if (waiting !== null) {
+      store.setState({ page: { reason: waiting.reason, state: "waiting" } })
+    }
+    if (waitedOut !== addressOf(details.url)) {
+      waitedOut = null
+    }
     // The opened page's server redirect: its node moves to where the page really is.
     const landed = nodeURL(details.url)
     if (opened !== null && owed !== null && landed !== null && landed !== opened) {
@@ -1266,7 +1485,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     }
     signingOut = true
     afterSignIn = null
-    if (inFlight !== null) {
+    if (inFlight !== null || waiting !== null) {
       detach(prepare({ ...NOTHING_ASKED, quiet: false }))
     }
     wantsRun = false
@@ -1358,6 +1577,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       const at = Date.now()
       preparations += 1
       inFlight = null
+      forgetWait()
       const opening: Owed = {
         at,
         committed: false,
@@ -1370,6 +1590,10 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         if (owed === opening) {
           forgetClick()
         }
+        // A wait this click ended is not left on screen with nothing behind it.
+        if (store.getState().page.state === "waiting") {
+          detach(prepare({ ...NOTHING_ASKED, quiet: false }))
+        }
       })
     },
     setView: (view) => store.setState({ view }),
@@ -1379,7 +1603,13 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       store.setState({ pageCollapsed: true })
       pageSession?.findRelated()
     },
-    stop: () => pageSession?.stop(),
+    stop: () => {
+      if (waiting === null) {
+        pageSession?.stop()
+      } else {
+        endWait()
+      }
+    },
     saveSetting: (name, value) => {
       store.setState({ settingsSaveFailed: false })
       void writeSetting(settingsRecord, name, value, webLock).catch(() => {

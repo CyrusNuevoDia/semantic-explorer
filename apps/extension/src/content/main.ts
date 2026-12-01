@@ -24,13 +24,17 @@ import {
   isContentRequest,
   isContentRequestType,
 } from "../messages"
+import { createContentWaiter } from "./await-content"
+import { checkMarkersOf } from "./check-markers"
 import { attributeOf, isConnected, rootOf, titleOf } from "./dom"
+import { descriptionOf } from "./dom-rules"
 import type { Extraction } from "./extract"
 import { extractMainContent } from "./extract"
 import { MAX_HIGHLIGHTED, flashHighlight } from "./highlight"
 import { imageIdentity } from "./images"
 import { createInlineView } from "./inline"
 import { readPicture } from "./picture"
+import { NO_MARKERS, readinessOf } from "./readiness"
 import { scrollToTarget } from "./scroll"
 import { createScrollSync } from "./scroll-sync"
 
@@ -108,15 +112,20 @@ const install = (): void => {
     startSync()
     // lib.dom types the root element as always present, but a page can remove it.
     const root: HTMLElement | null = rootOf(document)
+    const markers = root === null ? NO_MARKERS : checkMarkersOf(root)
     return {
       blocks: extraction.blocks,
+      readiness: readinessOf(markers, extraction.blocks),
       durationMs: extraction.durationMs,
       fingerprint: extraction.fingerprint,
       lang: root === null ? "" : (attributeOf(root, "lang") ?? ""),
+      description: descriptionOf(document),
       title: titleOf(document),
       url: location.href,
     }
   }
+
+  const waiter = createContentWaiter(document, extract)
 
   const scrollTo = async (request: ScrollToRequest): Promise<ScrollToResponse> => {
     if (extraction === undefined) {
@@ -198,6 +207,9 @@ const install = (): void => {
       }
       case "content/extract": {
         return extract()
+      }
+      case "content/await-content": {
+        return waiter.wait(request.waitMs)
       }
       case "content/scroll-to": {
         return scrollTo(request)

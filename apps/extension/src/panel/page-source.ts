@@ -1,5 +1,5 @@
 import type { ExtractResponse } from "../messages"
-import { requestExtraction } from "../messages"
+import { awaitExtraction, requestExtraction } from "../messages"
 
 /** What reading a tab came to. */
 export type PageRead =
@@ -15,6 +15,19 @@ export const readPage = async (tabId: number): Promise<PageRead> => {
     return { extraction: await requestExtraction(tabId), readable: true }
   } catch {
     return { readable: false }
+  }
+}
+
+/**
+ * Reads a tab's main content once it is there, waiting up to `waitMs` inside the page. Null when
+ * the wait did not end with an answer, which is what a page replaced by a new document does: the
+ * new document is read when it loads.
+ */
+export const awaitPage = async (tabId: number, waitMs: number): Promise<ExtractResponse | null> => {
+  try {
+    return await awaitExtraction(tabId, waitMs)
+  } catch {
+    return null
   }
 }
 

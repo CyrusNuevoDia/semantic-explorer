@@ -43,9 +43,11 @@ const area = {
 
 const extraction = (id: number): ExtractResponse => ({
   blocks: [{ index: 1, kind: "text", level: 0, text: `Page ${id}` }],
+  description: `What page ${id} is about.`,
   durationMs: 1,
   fingerprint: String(id),
   lang: "en",
+  readiness: "ready",
   title: `Page ${id}`,
   url: `https://example.com/${id}`,
 })
@@ -68,6 +70,12 @@ const pages = new Map<number, ExtractResponse>()
 // Tabs whose page is still loading.
 const loadingTabs = new Set<number>()
 const heldReads = new Map<number, PromiseWithResolvers<ExtractResponse>>()
+// The waits for content the panel asked pages for, oldest first; a test answers each.
+const waits: {
+  readonly tabId: number
+  readonly waitMs: number
+  readonly reply: PromiseWithResolvers<ExtractResponse>
+}[] = []
 // How the model answers. Null leaves every request waiting until it is aborted.
 let answer: (() => Response) | null = null
 const modelSignals: AbortSignal[] = []
@@ -131,6 +139,11 @@ const fakeChrome = {
           return held.promise
         }
         return id === 20 ? pending.promise : Promise.resolve(pages.get(id) ?? extraction(id))
+      }
+      if (message.type === "content/await-content") {
+        const reply = Promise.withResolvers<ExtractResponse>()
+        waits.push({ reply, tabId: id, waitMs: message.waitMs })
+        return reply.promise
       }
       return Promise.resolve({ enabled: true })
     },
@@ -226,6 +239,7 @@ beforeEach(() => {
   pages.clear()
   loadingTabs.clear()
   heldReads.clear()
+  waits.length = 0
   active.clear()
   committed.clear()
   navigationStarted.clear()
@@ -866,8 +880,9 @@ test("a page reached by a link gets a node after the one before it, asks for not
     "https://example.org/elsewhere",
     "https://example.org/found",
   ])
+  // Its own description stands as its gist until it is outlined.
   expect(store.getState().trail[1]).toEqual({
-    gist: null,
+    gist: "What page 82 is about.",
     title: "Page 82",
     url: "https://example.org/elsewhere",
   })
@@ -1239,4 +1254,261 @@ test("a sign-in finished in another window leaves points that failed for want of
   await Bun.sleep(30)
   expect(modelSignals.length).toBe(before)
   expect(store.getState().compact.get(1)?.status).toBe("error")
+})
+
+// The page of `tabId` as a bot check shows it (`challenge`) or as a shell still rendering
+// (`thin`), at the address of page `tabId`.
+const unready = (tabId: number, readiness: "challenge" | "thin", content = tabId): void => {
+  pages.set(tabId, { ...extraction(content), readiness, url: `https://example.com/${tabId}` })
+}
+
+test("a wait for content goes on only at the waited page, its server redirect or its own redirect", async () => {
+  const { CONTENT_WAIT_MS, continuesWait } = await import("./controller")
+  const wait = { at: 1000, page: "https://example.org/doi/abs/1" }
+  const now = 2000
+  // The check reloads the page, or posts its answer there with a token in the query.
+  expect(continuesWait(wait, commit("https://example.org/doi/abs/1"), now)).toBe(true)
+  expect(continuesWait(wait, commit("https://example.org/doi/abs/1?__cf_chl_tk=x"), now)).toBe(true)
+  // The check page sends the tab on within its site, or the server redirects the waited page.
+  expect(
+    continuesWait(wait, commit("https://example.org/verified", ["client_redirect"]), now)
+  ).toBe(true)
+  expect(
+    continuesWait(
+      wait,
+      commit(
+        "https://example.org/doi/full/1",
+        ["server_redirect"],
+        "https://example.org/doi/abs/1"
+      ),
+      now
+    )
+  ).toBe(true)
+  // A link elsewhere on the site, its redirect, another site, or anything after the deadline.
+  expect(continuesWait(wait, commit("https://example.org/home"), now)).toBe(false)
+  expect(
+    continuesWait(
+      wait,
+      commit("https://example.org/b", ["server_redirect"], "https://example.org/a"),
+      now
+    )
+  ).toBe(false)
+  expect(
+    continuesWait(wait, commit("https://elsewhere.example/doi/abs/1", ["client_redirect"]), now)
+  ).toBe(false)
+  expect(
+    continuesWait(wait, commit("https://example.org/doi/abs/1"), wait.at + CONTENT_WAIT_MS)
+  ).toBe(false)
+})
+
+test("a click on a bot check waits through the check's reload and outlines the page behind it once", async () => {
+  const { CONTENT_WAIT_MS } = await import("./controller")
+  await signedIn()
+  answer = outlined
+  const { status, store } = await open(131, "?cache=0")
+  await settled(() => status() === "idle")
+  unready(131, "challenge")
+  const before = modelSignals.length
+  await click(131)
+  await settled(() => status() === "waiting")
+  expect(store.getState().page).toEqual({ reason: "check", state: "waiting" })
+  expect(waits.at(-1)?.waitMs).toBeGreaterThan(CONTENT_WAIT_MS - 1000)
+
+  // The check passes and loads the page again at its own address, with a token in the query.
+  // The old document's wait dies with it, and the new one is still waited for until it loads.
+  commitDocument(131, "https://example.com/131?__cf_chl_tk=abc", 132)
+  waits.at(-1)?.reply.reject(new Error("The message channel closed"))
+  await Bun.sleep(5)
+  expect(status()).toBe("waiting")
+  expect(modelSignals.length).toBe(before)
+  loaded(131)
+  await settled(() => status() === "ready")
+  expect(modelSignals.length).toBe(before + 1)
+  expect(trigger()).toBe("toolbar")
+  expect(store.getState().page).toMatchObject({ fingerprint: "132" })
+})
+
+test("a check that passes in place, or a shell that renders, is outlined from the wait's answer", async () => {
+  await signedIn()
+  answer = outlined
+  const { status, store } = await open(141, "?cache=0")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+
+  // No new document: the page swaps the check for the article.
+  unready(141, "challenge")
+  await click(141)
+  await settled(() => status() === "waiting")
+  waits.at(-1)?.reply.resolve({ ...extraction(142), url: "https://example.com/141" })
+  await settled(() => status() === "ready")
+  expect(store.getState().page).toMatchObject({ fingerprint: "142" })
+  expect(modelSignals.length).toBe(before + 1)
+
+  // A shell: waited on for a short while, and a page that settles short is outlined as it is.
+  unready(141, "thin", 143)
+  await click(141)
+  await settled(() => status() === "waiting")
+  expect(store.getState().page).toEqual({ reason: "loading", state: "waiting" })
+  expect(waits.at(-1)?.waitMs).toBeLessThanOrEqual(10_000)
+  waits.at(-1)?.reply.resolve({ ...extraction(143), readiness: "thin" })
+  await settled(() => status() === "ready")
+  expect(store.getState().page).toMatchObject({ fingerprint: "143" })
+  expect(modelSignals.length).toBe(before + 2)
+})
+
+test("a wait for content ends when the tab goes to another page or site, and outlines nothing", async () => {
+  await signedIn()
+  answer = outlined
+  const { status, store } = await open(161, "?cache=0")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+
+  // A link to another page of the same site.
+  unready(161, "challenge")
+  await click(161)
+  await settled(() => status() === "waiting")
+  navigate(161, "https://example.com/other", 162)
+  await settled(() => store.getState().currentURL === "https://example.com/other")
+  await settled(() => status() === "idle")
+
+  // Another site.
+  unready(161, "challenge", 163)
+  await click(161)
+  await settled(() => status() === "waiting")
+  navigate(161, "https://elsewhere.example/161", 164)
+  await settled(() => store.getState().currentURL === "https://elsewhere.example/161")
+  await settled(() => status() === "idle")
+
+  // A route of a single-page app, while the check's own address changes keep the wait.
+  unready(161, "challenge", 165)
+  await click(161)
+  await settled(() => status() === "waiting")
+  const asked = waits.length
+  pages.set(161, { ...extraction(165), readiness: "challenge", url: "https://example.com/161?t=1" })
+  historyUpdated.emit({
+    frameId: 0,
+    tabId: 161,
+    transitionQualifiers: [],
+    url: "https://example.com/161?t=1",
+  })
+  await Bun.sleep(600)
+  expect(status()).toBe("waiting")
+  expect(waits.length).toBe(asked)
+  pages.set(161, { ...extraction(166), url: "https://example.com/route" })
+  historyUpdated.emit({
+    frameId: 0,
+    tabId: 161,
+    transitionQualifiers: [],
+    url: "https://example.com/route",
+  })
+  await settled(() => status() === "idle", 300)
+  expect(store.getState().page).toMatchObject({ fingerprint: "166" })
+
+  // Whatever the old documents' waits answer now is about nothing.
+  for (const wait of waits) {
+    wait.reply.resolve({ ...extraction(167), url: "https://example.com/161" })
+  }
+  await Bun.sleep(20)
+  expect(status()).toBe("idle")
+  expect(modelSignals.length).toBe(before)
+})
+
+test("Stop and the deadline end a wait without an outline, and asking again outlines the page as it is", async () => {
+  const { CONTENT_WAIT_MS } = await import("./controller")
+  await signedIn()
+  answer = outlined
+  const { actions, status } = await open(171, "?cache=0")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+
+  unready(171, "challenge")
+  await click(171)
+  await settled(() => status() === "waiting")
+  actions.stop()
+  await settled(() => status() === "idle")
+  waits[0]?.reply.resolve({ ...extraction(172), url: "https://example.com/171" })
+  await Bun.sleep(20)
+  expect(status()).toBe("idle")
+  expect(modelSignals.length).toBe(before)
+  // The reader asks again: what is there is what they get.
+  actions.outline()
+  await settled(() => status() === "ready")
+  expect(modelSignals.length).toBe(before + 1)
+
+  // The deadline passes while the check is still up.
+  unready(181, "challenge")
+  active.emit({ tabId: 181, windowId: 1 })
+  await settled(() => status() === "idle")
+  await click(181)
+  await settled(() => status() === "waiting")
+  setSystemTime(new Date(Date.now() + CONTENT_WAIT_MS))
+  try {
+    waits.at(-1)?.reply.resolve({ ...extraction(181), readiness: "challenge" })
+    await settled(() => status() === "idle")
+  } finally {
+    setSystemTime()
+  }
+  await Bun.sleep(20)
+  expect(modelSignals.length).toBe(before + 1)
+})
+
+test("a short page with a cached outline shows it at once; only a read that would ask the model waits", async () => {
+  await signedIn()
+  answer = outlined
+  const { actions, status, store } = await open(201, "")
+  await settled(() => status() === "idle")
+  unready(201, "thin")
+  // The first click waits for the page to settle, outlines it as it is, and caches that.
+  await click(201)
+  await settled(() => status() === "waiting")
+  waits.at(-1)?.reply.resolve({ ...extraction(201), readiness: "thin" })
+  await settled(() => status() === "ready")
+  await Bun.sleep(20)
+  const asked = waits.length
+  const before = modelSignals.length
+
+  // Clicking again finds the outline cached: no wait, no request.
+  await click(201)
+  await settled(() => status() === "ready" && store.getState().cache === "hit")
+  expect(waits.length).toBe(asked)
+  expect(modelSignals.length).toBe(before)
+
+  // Regenerate would ask the model, so it waits for the page as a first click does.
+  actions.regenerate()
+  await settled(() => status() === "waiting")
+  expect(waits.length).toBe(asked + 1)
+})
+
+test("signing out or opening another page mid-wait takes the click: the content arriving later outlines nothing", async () => {
+  await signedIn()
+  answer = outlined
+  const { actions, status, store } = await open(191, "?cache=0")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+
+  unready(191, "challenge")
+  await click(191)
+  await settled(() => status() === "waiting")
+  values.delete("chatgpt.credentials")
+  storageChanges.emit({ "chatgpt.credentials": {} })
+  await settled(() => status() === "signed-out")
+  waits.at(-1)?.reply.resolve({ ...extraction(192), url: "https://example.com/191" })
+  await Bun.sleep(20)
+  await signedIn()
+  await settled(() => status() === "idle")
+  await Bun.sleep(20)
+  expect(modelSignals.length).toBe(before)
+
+  // A page node whose tab refuses to go: the wait it ended does not stay on screen.
+  store.setState((state) => ({
+    trail: [...state.trail, { gist: null, title: "Refused", url: "https://example.org/refused" }],
+  }))
+  await click(191)
+  await settled(() => status() === "waiting")
+  actions.openPage("https://example.org/refused")
+  await settled(() => status() === "idle")
+  waits.at(-1)?.reply.resolve({ ...extraction(193), url: "https://example.com/191" })
+  await Bun.sleep(20)
+  expect(status()).toBe("idle")
+  expect(modelSignals.length).toBe(before)
 })

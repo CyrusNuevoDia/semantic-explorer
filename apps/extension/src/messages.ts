@@ -25,6 +25,20 @@ export type PingRequest = { readonly type: "content/ping" }
 /** Asks for the page's main content as blocks. Replaces the previous extraction's index map. */
 export type ExtractRequest = { readonly type: "content/extract" }
 
+/** The longest a {@link AwaitContentRequest} may ask the page to wait. */
+export const MAX_CONTENT_WAIT_MS = 180_000
+
+/**
+ * Asks for the page's main content once it is there, as {@link ExtractRequest} does: at once when
+ * it is, otherwise when a bot check has gone and the text has settled, or after `waitMs` whatever
+ * the page shows. The reply's `readiness` says which. Only one wait runs at a time in a page; a
+ * new one answers the previous one at once. A page replaced by a new document never answers.
+ */
+export type AwaitContentRequest = {
+  readonly type: "content/await-content"
+  readonly waitMs: number
+}
+
 /**
  * Asks the content script to scroll the page to blocks `start`..`end` (1-based, inclusive) of the
  * extraction identified by `fingerprint`, and to highlight them briefly.
@@ -129,6 +143,7 @@ export type InlineOffResponse = { readonly wasOn: boolean; readonly durationMs: 
 export type ContentRequest =
   | PingRequest
   | ExtractRequest
+  | AwaitContentRequest
   | ScrollToRequest
   | ScrollSyncRequest
   | ImageRequest
@@ -139,16 +154,30 @@ export type ContentRequest =
  * The protocol version the content script speaks. A script from an older build answers a ping
  * without it, or with a lower number, and is injected again.
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 4
 
 /** Reply to {@link PingRequest}. `installId` stays the same across repeated injections. */
 export type PingResponse = { readonly installId: string; readonly protocol: number }
 
+/**
+ * Whether what the page shows is its content. "challenge": a bot check stands in front of it.
+ * "thin": next to no text, as an app shell has before it renders, or a page that is just short.
+ */
+export type Readiness = "ready" | "challenge" | "thin"
+
+const READINESS: readonly Readiness[] = ["ready", "challenge", "thin"]
+
 /** Reply to {@link ExtractRequest}. `blocks` is empty when the page has no extractable text. */
 export type ExtractResponse = {
   readonly blocks: readonly Block[]
+  readonly readiness: Readiness
   readonly url: string
   readonly title: string
+  /**
+   * What the page says about itself in its meta description (or its preview one), cleaned up; ""
+   * when it says nothing that the title does not.
+   */
+  readonly description: string
   /** The document's `lang` attribute, or "" when the page does not declare one. */
   readonly lang: string
   /** Fast non-cryptographic hash of the block kinds and texts, for cache keys and staleness. */
@@ -218,6 +247,7 @@ export type ContentFailure = { readonly failed: true; readonly message: string }
 export type ContentResponseMap = {
   readonly "content/ping": PingResponse
   readonly "content/extract": ExtractResponse
+  readonly "content/await-content": ExtractResponse
   readonly "content/scroll-to": ScrollToResponse
   readonly "content/scroll-sync": ScrollSyncResponse
   readonly "content/image": ImageResponse
@@ -268,6 +298,12 @@ export const pingRequest = (): PingRequest => ({ type: "content/ping" })
 /** Builds an {@link ExtractRequest}. */
 export const extractRequest = (): ExtractRequest => ({ type: "content/extract" })
 
+/** Builds an {@link AwaitContentRequest}. */
+export const awaitContentRequest = (waitMs: number): AwaitContentRequest => ({
+  type: "content/await-content",
+  waitMs,
+})
+
 /** Builds a {@link ScrollToRequest} for blocks `start`..`end` of the extraction `fingerprint`. */
 export const scrollToRequest = (
   start: number,
@@ -309,6 +345,14 @@ const isScrollToRequest = (value: unknown): value is ScrollToRequest =>
   isBlockIndex(value.end) &&
   value.start <= value.end &&
   typeof value.fingerprint === "string"
+
+const isAwaitContentRequest = (value: unknown): value is AwaitContentRequest =>
+  hasType(value) &&
+  value.type === "content/await-content" &&
+  "waitMs" in value &&
+  typeof value.waitMs === "number" &&
+  value.waitMs > 0 &&
+  value.waitMs <= MAX_CONTENT_WAIT_MS
 
 const isImageRequest = (value: unknown): value is ImageRequest =>
   hasType(value) &&
@@ -425,6 +469,7 @@ const isInlineRequest = (value: unknown): value is InlineRequest =>
 const REQUEST_TYPES: ReadonlySet<string> = new Set([
   "content/ping",
   "content/extract",
+  "content/await-content",
   "content/scroll-to",
   "content/scroll-sync",
   "content/image",
@@ -445,6 +490,7 @@ export const isContentRequest = (value: unknown): value is ContentRequest =>
   (value.type === "content/ping" ||
     value.type === "content/extract" ||
     value.type === "content/inline-off" ||
+    isAwaitContentRequest(value) ||
     isScrollToRequest(value) ||
     isScrollSyncRequest(value) ||
     isImageRequest(value) ||
@@ -504,12 +550,16 @@ const isBlock = (value: unknown): value is Block =>
 
 const isExtractResponse = (value: unknown): value is ExtractResponse =>
   isObject(value) &&
+  "description" in value &&
+  isString(value.description) &&
   "blocks" in value &&
   "url" in value &&
   "title" in value &&
   "lang" in value &&
   "fingerprint" in value &&
   "durationMs" in value &&
+  "readiness" in value &&
+  isOneOf(READINESS, value.readiness) &&
   Array.isArray(value.blocks) &&
   value.blocks.every((block) => isBlock(block)) &&
   isString(value.url) &&
@@ -561,7 +611,8 @@ export const isReplyTo = <R extends ContentRequest>(
         reply.protocol === PROTOCOL_VERSION
       )
     }
-    case "content/extract": {
+    case "content/extract":
+    case "content/await-content": {
       return isExtractResponse(reply)
     }
     case "content/scroll-to": {
@@ -676,6 +727,15 @@ export const injectContentScript = async (tabId: number): Promise<void> => {
 export const requestExtraction = async (tabId: number): Promise<ExtractResponse> => {
   await injectContentScript(tabId)
   return sendToContent(tabId, extractRequest())
+}
+
+/**
+ * Extracts the main content of `tabId` once it is there, waiting up to `waitMs` inside the page;
+ * see {@link AwaitContentRequest}. Rejects when the page is replaced by a new document meanwhile.
+ */
+export const awaitExtraction = async (tabId: number, waitMs: number): Promise<ExtractResponse> => {
+  await injectContentScript(tabId)
+  return sendToContent(tabId, awaitContentRequest(waitMs))
 }
 
 /**
