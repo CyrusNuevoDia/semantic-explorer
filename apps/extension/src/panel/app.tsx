@@ -1,8 +1,9 @@
 import { Settings2Icon } from "lucide-react"
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 
 import { Notice, PageTitle, SignInStatusNotice } from "./notice"
@@ -15,22 +16,71 @@ import { panelStatus } from "./status"
 import { StopSpinner } from "./tree-row"
 import { useAppearance } from "./use-appearance"
 
-// Shown in the header only before outline rows or related pages start streaming in; hovering the
-// spinner reveals the stop button in place without reflow.
+type StatusSlot = {
+  readonly id: number
+  readonly label: string
+}
+
+// Shown in the header while reading a page or before outline rows / related pages start streaming;
+// when a stop handler is provided, hovering the spinner reveals the stop button in place. Label
+// changes cross-slide vertically using the same spring animations as `ScrollHeading`.
 const HeaderStatus = ({
   action,
   label,
   onStop,
 }: {
-  readonly action: string
+  readonly action?: string
   readonly label: string
-  readonly onStop: () => void
-}) => (
-  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-    <StopSpinner action={action} onClick={onStop} />
-    <output className="text-muted-foreground min-w-0 flex-1 truncate text-sm">{label}</output>
-  </div>
-)
+  readonly onStop?: () => void
+}) => {
+  const [slot, setSlot] = useState<{
+    readonly current: StatusSlot
+    readonly exiting: StatusSlot | null
+  }>(() => ({ current: { id: 0, label }, exiting: null }))
+
+  if (slot.current.label !== label) {
+    setSlot({
+      current: { id: slot.current.id + 1, label },
+      exiting: slot.current,
+    })
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      {action !== undefined && onStop !== undefined ? (
+        <StopSpinner action={action} onClick={onStop} />
+      ) : (
+        <span className="text-muted-foreground flex size-6 shrink-0 items-center justify-center">
+          <Spinner aria-hidden="true" className="size-3.5" />
+        </span>
+      )}
+      <div className="grid min-w-0 flex-1 grid-cols-1 overflow-hidden py-1">
+        {slot.exiting === null ? null : (
+          <span
+            aria-hidden="true"
+            className="header-heading-out-up text-muted-foreground truncate text-sm [grid-area:1/1]"
+            key={slot.exiting.id}
+            onAnimationEnd={() =>
+              setSlot((previous) =>
+                previous.exiting?.id === slot.exiting?.id
+                  ? { ...previous, exiting: null }
+                  : previous
+              )
+            }
+          >
+            {slot.exiting.label}
+          </span>
+        )}
+        <output
+          className="header-heading-in-up text-muted-foreground truncate text-sm [grid-area:1/1]"
+          key={slot.current.id}
+        >
+          {slot.current.label}
+        </output>
+      </div>
+    </div>
+  )
+}
 
 // Inline view is hidden until it is ready to ship: its toggle is shown only when the panel is
 // opened with `?inline=1`, which the inline browser tests do. Nothing else can switch the view on.
@@ -82,10 +132,12 @@ export const App = () => {
   const content = useRef<HTMLElement>(null)
   usePlaceKeeper(content)
   useAppearance()
-  // Loading/stop is only shown before outline rows or related pages begin streaming in.
+  // Loading/stop is only shown while extracting or before outline rows or related pages stream in.
   const loadingOutline = status === "outlining" && !hasRows
   let headerLead = <ScrollHeading content={content} />
-  if (loadingOutline) {
+  if (status === "extracting") {
+    headerLead = <HeaderStatus label="Reading the page…" />
+  } else if (loadingOutline) {
     headerLead = <HeaderStatus action="stop" label="Finding sections" onStop={stop} />
   } else if (exploringRelated) {
     headerLead = <HeaderStatus action="stop-related" label="Exploring…" onStop={stopRelated} />

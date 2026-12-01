@@ -10,7 +10,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Spinner } from "@/components/ui/spinner"
 
 import { pageTitle } from "./page-title"
 import { useActions, usePanel } from "./panel-context"
@@ -190,8 +189,13 @@ export const Notice = ({
   readonly error: ChatGPTError | null
 }) => {
   const { retry } = useActions()
-  // A finished outline is its own message, and a run under way is shown in the header.
-  if (status === "ready" || status === "outlining" || status === "idle") {
+  // A finished outline is its own message, and reading/outlining progress is shown in the header.
+  if (
+    status === "ready" ||
+    status === "outlining" ||
+    status === "extracting" ||
+    status === "idle"
+  ) {
     return null
   }
   if (status === "error") {
@@ -215,12 +219,6 @@ export const Notice = ({
 
   return (
     <section className={cn(PLACE, "flex flex-col items-start gap-3")}>
-      {status === "extracting" ? (
-        <p className="text-muted-foreground flex items-center gap-2">
-          <Spinner aria-hidden="true" />
-          Reading the page…
-        </p>
-      ) : null}
       {status === "waiting" ? <WaitingNotice /> : null}
       {/* A page with no text is not a failure, so its way on is not the loud control. */}
       {status === "empty" ? (

@@ -1,9 +1,19 @@
 import { useEffect, useState } from "react"
 import type { RefObject } from "react"
 
+type HeadingKind = "title" | "heading"
+
 type Slot = {
   readonly id: number
+  readonly kind: HeadingKind
   readonly text: string
+}
+
+// Matches the text column of each heading level inside `<header className="pl-2">`:
+// page title sits after `w-6` + `gap-1.5` (`pl-7.5`), section heading sits one `GROUP` deeper (`pl-15`).
+const INDENT: Record<HeadingKind, string> = {
+  heading: "pl-15",
+  title: "pl-7.5",
 }
 
 type HeadingState = {
@@ -39,8 +49,10 @@ const activeHeadingIn = (container: HTMLElement) => {
     }
     index = position
   }
-  const text = index === -1 ? null : (headings[index]?.textContent?.trim() ?? null)
-  return { index, text: text === "" ? null : text }
+  const element = index === -1 ? null : (headings[index] ?? null)
+  const text = element?.textContent?.trim() ?? null
+  const kind: HeadingKind = element?.dataset.oszPart === "heading" ? "heading" : "title"
+  return { index, kind, text: text === "" ? null : text }
 }
 
 /**
@@ -56,15 +68,18 @@ export const ScrollHeading = ({ content }: { readonly content: RefObject<HTMLEle
       return
     }
     const update = (): void => {
-      const { index, text } = activeHeadingIn(container)
+      const { index, kind, text } = activeHeadingIn(container)
       setState((previous) => {
-        if (text === (previous.current?.text ?? null)) {
+        if (
+          text === (previous.current?.text ?? null) &&
+          kind === (previous.current?.kind ?? kind)
+        ) {
           return index === previous.index ? previous : { ...previous, index }
         }
         const direction: 1 | -1 = index > previous.index ? 1 : -1
         const seq = previous.seq + 1
         return {
-          current: text === null ? null : { id: seq, text },
+          current: text === null ? null : { id: seq, kind, text },
           direction,
           exiting: previous.current,
           index,
@@ -101,12 +116,12 @@ export const ScrollHeading = ({ content }: { readonly content: RefObject<HTMLEle
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none grid min-w-0 flex-1 grid-cols-1 overflow-hidden py-1 pl-1"
+      className="pointer-events-none grid min-w-0 flex-1 grid-cols-1 overflow-hidden py-1"
       data-osz-part="scroll-heading"
     >
       {state.exiting === null ? null : (
         <span
-          className={`truncate text-sm font-medium [grid-area:1/1] ${outClass}`}
+          className={`truncate text-sm font-medium [grid-area:1/1] ${INDENT[state.exiting.kind]} ${outClass}`}
           key={state.exiting.id}
           onAnimationEnd={() => clearExiting(state.exiting?.id ?? -1)}
         >
@@ -115,7 +130,7 @@ export const ScrollHeading = ({ content }: { readonly content: RefObject<HTMLEle
       )}
       {state.current === null ? null : (
         <span
-          className={`truncate text-sm font-medium [grid-area:1/1] ${inClass}`}
+          className={`truncate text-sm font-medium [grid-area:1/1] ${INDENT[state.current.kind]} ${inClass}`}
           key={state.current.id}
         >
           {state.current.text}

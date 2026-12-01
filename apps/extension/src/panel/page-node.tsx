@@ -105,10 +105,11 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   const { outline, scrollTo, zoomIn, zoomOut } = useActions()
   const { focus, props } = useTreeItem(PAGE)
   const open = !(collapsed || unoutlined)
-  // While an outline is still waiting for its first section, the collapsible body is empty, so
-  // hold the guide line until there are sections or a notice below the page line.
+  // While reading or waiting for the first section, the collapsible body is empty, so hold the
+  // guide line until there are sections or a notice below the page line.
   const hasBody =
-    first !== undefined || (status !== "outlining" && status !== "ready" && status !== "idle")
+    first !== undefined ||
+    (status !== "outlining" && status !== "extracting" && status !== "ready" && status !== "idle")
   const handleOpenChange = (): void => {
     if (busy) {
       return
