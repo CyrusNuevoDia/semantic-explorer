@@ -48,7 +48,7 @@ import type { GistUpdate, MovementRow, WindowEvents } from "./outline-rows"
 import { runStateAfter } from "./status"
 import { NO_PAGE } from "./store"
 import type { ExploreState, PanelState, PanelStore, RelatedState, RunState } from "./store"
-import { insertRelated } from "./trail"
+import { insertRelated, withPageGist } from "./trail"
 
 /** How a page is named to the model: by its title and its URL without the fragment. */
 export type PageIdentity = { readonly title: string; readonly url: string }
@@ -422,6 +422,8 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
   let identity: PageIdentity = { title: deps.pageTitle, url: deps.pageURL }
   // The pages beside this one, once complete.
   let foundRelated: readonly RelatedPage[] | null = null
+  // The outline's sentence on the whole page, from the first window's page line.
+  let pageGist = ""
 
   // Keeps complete related pages: with the cached outline, or for it when it is done.
   const keepRelated = async (pages: readonly RelatedPage[]): Promise<void> => {
@@ -810,15 +812,21 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     await keepRelated(outcome.pages)
   }
 
-  // The trail with the pages beside this one that arrived in `items`.
+  // The trail with the pages beside this one that arrived in `items`, and with this page's gist
+  // when the outline's page line is among them.
   const insertFound = (state: PanelState, items: readonly Pending[]): Partial<PanelState> => {
     const found = items.flatMap((item) => (item.kind === "related" ? item.pages : []))
-    if (found.length === 0) {
+    const gists = items.flatMap((item) =>
+      item.kind === "outline" && item.window === 1
+        ? item.events.flatMap((event) => (event.type === "page" ? [event.gist] : []))
+        : []
+    )
+    if (found.length === 0 && gists.length === 0) {
       return {}
     }
     const inserted = insertRelated(state.trail, relatedAfter, found, state.currentURL)
     relatedAfter = inserted.after
-    return { trail: inserted.trail }
+    return { trail: withPageGist(inserted.trail, identity.url, gists.at(-1) ?? "") }
   }
 
   const batcher = createFrameBatcher<Pending>(scheduler, (items) => {
@@ -917,6 +925,11 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
         for (const event of events) {
           if (event.type === "open") {
             arriving.add(event.range.start)
+          }
+        }
+        for (const event of events) {
+          if (event.type === "page" && window.part === 1) {
+            pageGist = event.gist
           }
         }
         batcher.add({ events, gists: window.gists, kind: "outline", window: window.part })
@@ -1034,6 +1047,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       finished = {
         compact: Object.fromEntries(pendingCompact ?? []),
         explore: Object.fromEntries(pendingExplore ?? []),
+        gist: pageGist,
         movements,
         related: pendingRelated,
         revision: crypto.randomUUID(),
@@ -1174,7 +1188,11 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
         outline,
         related: page.related === null ? NO_PAGE.related : { error: null, status: "ready" },
         run: { state: "ready" },
-        trail: insertRelated(state.trail, identity.url, neighbours, state.currentURL).trail,
+        trail: withPageGist(
+          insertRelated(state.trail, identity.url, neighbours, state.currentURL).trail,
+          identity.url,
+          page.gist
+        ),
       }))
       marks.mark("osz:outline-complete", {
         cached: true,

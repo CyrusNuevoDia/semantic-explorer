@@ -25,6 +25,8 @@ export type PageKey = {
 /** A finished outline and whatever compact renditions and explore results were made for it. */
 export type CachedPage = {
   readonly movements: readonly Movement[]
+  /** The outline's one sentence on the whole page, or "" when it wrote none. */
+  readonly gist: string
   /** Compact paragraphs by movement range, written as `formatRange` writes it. */
   readonly compact: { readonly [range: string]: readonly CompactParagraph[] }
   /** Complete explore results by the path of the node they were explored from. */
@@ -72,8 +74,13 @@ export type PageCache = {
   readonly entry: (key: PageKey) => PageCacheEntry
 }
 
-/** How many pages are kept. The least recently used page goes first. */
-export const MAX_CACHED_PAGES = 50
+/**
+ * How many pages are kept. The least recently used page goes first. A typical page with some
+ * points, explore results and related pages is about 15 kB stored, a long page with everything
+ * open about 75 kB, so this can outgrow `chrome.storage.local`'s 10 MB default quota; the
+ * manifest asks for `unlimitedStorage`, and a write refused for space makes room and tries again.
+ */
+export const MAX_CACHED_PAGES = 200
 
 const rangeSchema = z.object({ end: z.number().int(), start: z.number().int() })
 
@@ -90,6 +97,8 @@ const cachedPageSchema = z.object({
   compact: z.record(z.string(), z.array(z.object({ range: rangeSchema, text: z.string() }))),
   // Pages cached before explore existed have no such field, and read as explored nowhere.
   explore: z.record(z.string(), z.array(exploreBulletSchema)).default({}),
+  // Pages cached before the page line existed have no sentence on the whole page.
+  gist: z.string().default(""),
   related: z
     .array(z.object({ gist: z.string(), title: z.string(), url: z.string() }))
     .nullable()
@@ -220,7 +229,13 @@ export const createPageCache = (
           }),
         writeOutline: (
           movements,
-          { compact = {}, explore = {}, related = null, revision = crypto.randomUUID() } = {}
+          {
+            compact = {},
+            explore = {},
+            gist = "",
+            related = null,
+            revision = crypto.randomUUID(),
+          } = {}
         ) =>
           inTurn(async () => {
             const { recent, evicted } = touchRecent((await index.read()) ?? [], record.key, cap)
@@ -229,7 +244,15 @@ export const createPageCache = (
             // payload. An interrupted write then leaves at most an indexed miss.
             await index.write(recent)
             if (recent.includes(record.key)) {
-              await record.write({ compact, explore, movements, related, revision })
+              const page = { compact, explore, gist, movements, related, revision }
+              await record.write(page).catch(async () => {
+                // A full storage area refuses the write. The older half of the other pages makes
+                // room, once; if that is not enough, the page is left out of the index.
+                const kept = recent.slice(0, Math.ceil(recent.length / 2))
+                await Promise.all(recent.slice(kept.length).map((old) => area.remove(old)))
+                await index.write(kept)
+                await record.write(page).catch(() => index.write(kept.slice(1)))
+              })
             }
           }),
       }

@@ -21,7 +21,7 @@ const applyEvents = (rows: Map<number, Movement>, events: readonly OutlineEvent[
       rows.set(event.id, { gist: "", heading: event.heading, id: event.id, range: event.range })
     } else if (event.type === "close") {
       rows.set(event.movement.id, event.movement)
-    } else {
+    } else if (event.type === "gist") {
       const row = rows.get(event.id)
 
       if (row) {
@@ -198,6 +198,56 @@ describe("well-formed output", () => {
     expect(parser.end()).toEqual([])
     expect(parser.push("## 1..60 · Again\n")).toEqual([])
     expect(parser.movements()).toEqual(EXPECTED)
+  })
+})
+
+const PAGE_LINE =
+  "page: Taste can be learned, because good design is simple, solves the real problem and lasts.\n"
+
+const pageEvents = (events: readonly OutlineEvent[]): string[] =>
+  events.flatMap((event) => (event.type === "page" ? [event.gist] : []))
+
+describe("the page line", () => {
+  test("reports the page's gist once, whole, before the first row, however it is chunked", () => {
+    for (const chunks of chunkings(`${PAGE_LINE}${WELL_FORMED}`)) {
+      const result = run(chunks, BOUNDS)
+
+      expect(pageEvents(result.events)).toEqual([
+        "Taste can be learned, because good design is simple, solves the real problem and lasts.",
+      ])
+      expect(result.events[0]?.type).toBe("page")
+      expect(result.movements).toEqual(EXPECTED)
+      expect(result.repairs).toEqual([])
+    }
+  })
+
+  test("reads a bold label, and leaves an outline without the line as it was", () => {
+    const bold = run([`**page:** Taste can be learned.\n${WELL_FORMED}`], BOUNDS)
+
+    expect(pageEvents(bold.events)).toEqual(["Taste can be learned."])
+    expect(pageEvents(run([WELL_FORMED], BOUNDS).events)).toEqual([])
+  })
+
+  test("is read only before the first heading, so a page line later is stray text", () => {
+    const late = run([`## 1..60 · All\ngist: Everything.\n\npage: Too late.\n`], BOUNDS)
+
+    expect(pageEvents(late.events)).toEqual([])
+    expect(late.movements[0]?.gist).toBe("Everything.")
+    expect(late.repairs).toEqual(["skipped-line"])
+  })
+
+  test("is cut at the gist word limit", () => {
+    const long = run([`page: ${"word ".repeat(60).trim()}.\n${WELL_FORMED}`], BOUNDS)
+
+    expect(countWords(pageEvents(long.events)[0] ?? "")).toBe(50)
+    expect(long.repairs).toEqual(["gist-cut"])
+  })
+
+  test("is dropped when the stream is cut off inside it", () => {
+    const parser = createOutlineParser(BOUNDS)
+    parser.push("page: Taste can be")
+
+    expect(parser.abort().filter((event) => event.type === "page")).toEqual([])
   })
 })
 

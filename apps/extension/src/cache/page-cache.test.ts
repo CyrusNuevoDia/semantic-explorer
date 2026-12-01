@@ -68,6 +68,7 @@ describe("createPageCache", () => {
     expect(await cache.entry(KEY).read()).toEqual({
       compact: {},
       explore: {},
+      gist: "",
       movements: MOVEMENTS,
       related: null,
       revision: REVISION,
@@ -90,6 +91,7 @@ describe("createPageCache", () => {
     expect(await entry.read()).toEqual({
       compact: { "1..4": PARAGRAPHS, "5..9": PARAGRAPHS },
       explore: {},
+      gist: "",
       movements: MOVEMENTS,
       related: null,
       revision: REVISION,
@@ -131,6 +133,44 @@ describe("createPageCache", () => {
     await cache.entry(page("b")).writeOutline(MOVEMENTS, { revision: REVISION })
     expect(await cache.entry(page("b")).read()).not.toBeNull()
     expect(await cache.entry(page("a")).read()).toBeNull()
+  })
+
+  test("a full storage area makes room from the oldest pages, and never fails the write", async () => {
+    const area = createMemoryArea()
+    // Room for three page records besides the index, whatever the cap.
+    const full = (key: string): boolean =>
+      key.startsWith("cache.page ") &&
+      !area.keys().includes(key) &&
+      area.keys().filter((other) => other.startsWith("cache.page ")).length >= 3
+    const cache = createPageCache(
+      {
+        ...area,
+        set: async (key, value) => {
+          if (full(key)) {
+            throw new Error("QUOTA_BYTES quota exceeded")
+          }
+          await area.set(key, value)
+        },
+      },
+      10
+    )
+    await cache.entry(page("a")).writeOutline(MOVEMENTS, { revision: REVISION })
+    await cache.entry(page("b")).writeOutline(MOVEMENTS, { revision: REVISION })
+    await cache.entry(page("c")).writeOutline(MOVEMENTS, { revision: REVISION })
+    await cache.entry(page("d")).writeOutline(MOVEMENTS, { revision: REVISION })
+    // The newest page is cached, and the older half of the rest went to make room for it.
+    expect(await cache.entry(page("d")).read()).not.toBeNull()
+    expect(await cache.entry(page("c")).read()).not.toBeNull()
+    expect(await cache.entry(page("a")).read()).toBeNull()
+    expect(await cache.entry(page("b")).read()).toBeNull()
+    // A child write refused for space is dropped without an error.
+    const refusing = createPageCache({
+      ...area,
+      set: () => Promise.reject(new Error("QUOTA_BYTES quota exceeded")),
+    })
+    await refusing.entry(page("c")).writeCompact({ end: 4, start: 1 }, PARAGRAPHS, REVISION)
+    await refusing.entry(page("e")).writeOutline(MOVEMENTS, { revision: REVISION })
+    expect(await cache.entry(page("e")).read()).toBeNull()
   })
 
   test("a read overtaken by eviction cannot evict the replacement page", async () => {
@@ -211,6 +251,7 @@ describe("createPageCache", () => {
     expect(await createPageCache(area).entry(KEY).read()).toEqual({
       compact: {},
       explore: {},
+      gist: "",
       movements: MOVEMENTS,
       related: null,
       revision: "",
@@ -232,6 +273,7 @@ describe("createPageCache", () => {
     expect(await first.read()).toMatchObject({
       compact: {},
       explore: {},
+      gist: "",
       related: null,
       revision: "b",
     })

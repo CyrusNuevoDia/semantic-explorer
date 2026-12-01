@@ -120,7 +120,7 @@ const windowOf = (call: ScriptedCall): Span => {
 }
 
 // A cached outline with nothing else cached for it.
-const NO_EXTRAS = { compact: {}, explore: {}, related: null, revision: "" }
+const NO_EXTRAS = { compact: {}, explore: {}, gist: "", related: null, revision: "" }
 
 const SECTION = /Section: (?<name>\w+)/u
 
@@ -710,6 +710,46 @@ describe("cache", () => {
     session.end()
   })
 
+  test("the outline's page line becomes the page's gist at once, is cached, and comes back without a request", async () => {
+    const first = start(blocks)
+    const finished = first.session.outline()
+    await settle()
+    const [structure] = first.scripted.calls
+    structure?.send("page: Four plain blocks make one short page.\n")
+    await first.paint()
+    expect(first.store.getState().trail[0]?.gist).toBe("Four plain blocks make one short page.")
+    structure?.send("## 1..4 · All\ngist: Everything.\n")
+    structure?.finish()
+    await finished
+    await first.paint()
+    const cached = await first.cache.read()
+    expect(cached?.gist).toBe("Four plain blocks make one short page.")
+
+    const calls = first.scripted.calls.length
+    first.store.setState({ trail: [{ gist: "From the meta tag.", title: "Page", url: KEY.url }] })
+    if (cached === null) {
+      throw new Error("nothing was cached")
+    }
+    first.open().showCached(cached)
+    expect(first.store.getState().trail[0]?.gist).toBe("Four plain blocks make one short page.")
+    expect(first.scripted.calls.length).toBe(calls)
+  })
+
+  test("an outline without a page line leaves the page's gist as it was", async () => {
+    const { cache, paint, scripted, session, store } = start(blocks)
+    store.setState({ trail: [{ gist: "From the meta tag.", title: "Page", url: KEY.url }] })
+    const finished = session.outline()
+    await settle()
+    const [structure] = scripted.calls
+    structure?.send("## 1..4 · All\ngist: Everything.\n")
+    structure?.finish()
+    await finished
+    await paint()
+    expect(store.getState().trail[0]?.gist).toBe("From the meta tag.")
+    const cached = await cache.read()
+    expect(cached?.gist).toBe("")
+  })
+
   test("a finished outline and its compact renditions come back without a request", async () => {
     const first = start(blocks)
     const finished = first.session.outline()
@@ -1093,6 +1133,7 @@ describe("compact parts", () => {
     session.showCached({
       compact: {},
       explore: {},
+      gist: "",
       movements: movement === undefined ? [] : [movement],
       related: null,
       revision: "",
@@ -1137,6 +1178,7 @@ describe("compact parts", () => {
     session.showCached({
       compact: {},
       explore: {},
+      gist: "",
       movements: movement === undefined ? [] : [movement],
       related: null,
       revision: "",
@@ -1191,6 +1233,7 @@ describe("compact parts", () => {
     session.showCached({
       compact: {},
       explore: {},
+      gist: "",
       movements: movement === undefined ? [] : [movement],
       related: null,
       revision: "",
@@ -1218,6 +1261,7 @@ describe("compact parts", () => {
     session.showCached({
       compact: {},
       explore: {},
+      gist: "",
       movements: movement === undefined ? [] : [movement],
       related: null,
       revision: "",
@@ -1422,6 +1466,7 @@ describe("explore", () => {
     context.session.showCached({
       compact: { [`1..${blocks.length}`]: POINTS },
       explore: {},
+      gist: "",
       movements,
       related: null,
       revision: "",

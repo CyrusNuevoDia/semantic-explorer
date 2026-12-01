@@ -10,7 +10,11 @@ import { pageURL } from "../cache/page-cache"
 export type PageNode = {
   readonly url: string
   readonly title: string
-  /** What the page is about, as zooming out found it; null for a page reached another way. */
+  /**
+   * What the page is about: the outline's one sentence on the whole page once it was outlined,
+   * else what zooming out found, else the page's own description once it was read; null when
+   * none of these is known.
+   */
   readonly gist: string | null
 }
 
@@ -46,25 +50,46 @@ export const nodeAt = (trail: readonly PageNode[], url: string | null): PageNode
 
 /**
  * The trail after the tab arrived at `url`. A page already in the trail becomes current where it
- * is, and takes `title` once the page has been read. A new page is placed right after the page the
- * reader came from, or at the end when there was none.
+ * is, and takes `title` once the page has been read, and `description` as its gist when it has
+ * none yet. A new page is placed right after the page the reader came from, or at the end when
+ * there was none.
  */
 export const arriveAt = (
   trail: readonly PageNode[],
   from: string | null,
   url: string,
-  title: string | null
+  title: string | null,
+  description = ""
 ): readonly PageNode[] => {
   const known = trail.findIndex((node) => node.url === url)
+  const gist = description === "" ? null : description
   if (known !== -1) {
     const node = trail[known]
-    return title === null || node === undefined || node.title === title
-      ? trail
-      : trail.with(known, { ...node, title })
+    if (node === undefined) {
+      return trail
+    }
+    const read = { ...node, gist: node.gist ?? gist, title: title ?? node.title }
+    return read.title === node.title && read.gist === node.gist ? trail : trail.with(known, read)
   }
   const after = trail.findIndex((node) => node.url === from)
-  const node: PageNode = { gist: null, title: title ?? hostOf(url), url }
+  const node: PageNode = { gist, title: title ?? hostOf(url), url }
   return capped(trail.toSpliced(after === -1 ? trail.length : after + 1, 0, node), url)
+}
+
+/**
+ * The trail with the outline's sentence on the page at `url` as that page's gist, in place of what
+ * it had. An empty sentence (an outline that did not write one) changes nothing.
+ */
+export const withPageGist = (
+  trail: readonly PageNode[],
+  url: string,
+  gist: string
+): readonly PageNode[] => {
+  const at = indexOf(trail, url)
+  const node = trail[at]
+  return node === undefined || gist === "" || node.gist === gist
+    ? trail
+    : trail.with(at, { ...node, gist })
 }
 
 /**

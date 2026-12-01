@@ -1,3 +1,4 @@
+import { DESCRIPTION_SOURCES, pickDescription } from "./description"
 /**
  * Rules about what an element is to the extractor. Nothing here writes to the DOM, and the only
  * layout-dependent reads are `checkVisibility` and, for the few elements it cannot settle, computed
@@ -12,7 +13,9 @@ import {
   namespaceOf,
   parentElementOf,
   query,
+  rootOf,
   textContentOf,
+  titleOf,
 } from "./dom"
 
 /** How the walker treats an element. */
@@ -485,4 +488,18 @@ export const titleHeader = (document: Document): Element | null => {
   }
   const header = closest(title, "header")
   return header !== null && isPageHeader(header) ? header : null
+}
+
+/** What the page says about itself in its meta tags, or "" when it says nothing of use. */
+export const descriptionOf = (document: Document): string => {
+  // lib.dom types the root element as always present, but a page can remove it.
+  const root: HTMLElement | null = rootOf(document)
+  if (root === null) {
+    return ""
+  }
+  const candidates = DESCRIPTION_SOURCES.map((selector) => {
+    const meta = query(root, selector)
+    return meta === null ? null : attributeOf(meta, "content")
+  })
+  return pickDescription(candidates, titleOf(document))
 }

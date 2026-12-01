@@ -59,7 +59,10 @@ describe("renderOutlineInput", () => {
   test("writes one line per block with its index, then names the range", () => {
     expect(lines).toHaveLength(BLOCKS.length + 2)
     expect(lines[1]).toBe("[2] A short paragraph.")
-    expect(lines.slice(-2)).toEqual(["", "Outline blocks 1..8 in about 3 movements."])
+    expect(lines.slice(-2)).toEqual([
+      "",
+      "Outline blocks 1..8 in about 3 movements. Begin with the page line.",
+    ])
   })
 
   test("marks headings with their level", () => {
@@ -108,7 +111,7 @@ describe("renderOutlineInput", () => {
       "[4] - An item",
       "[5] > A quote",
       "",
-      "Outline blocks 3..5 in about 3 movements.",
+      "Outline blocks 3..5 in about 3 movements. Begin with the page line.",
     ])
     expect(window.blockCount).toBe(3)
     expect(linesOf(window.text).slice(0, 3)).toEqual(lines.slice(2, 5))
@@ -135,7 +138,7 @@ describe("renderOutlineInput", () => {
       "[2] (code) for (const delta of stream) { paint(parser.push(delta)) done…",
       "[3] After.",
       "",
-      "Outline blocks 1..3 in about 3 movements.",
+      "Outline blocks 1..3 in about 3 movements. Begin with the page line.",
     ])
     expect(uncut.truncatedCount).toBe(1)
     expect(linesOf(cut.text)[1]).toBe("[2] (code) for (const delta of stream) {…")
@@ -144,7 +147,9 @@ describe("renderOutlineInput", () => {
   })
 
   test("asks for the window's movement target and names its part of a split page", () => {
-    expect(lastLine(whole(1, 8, 1))).toBe("Outline blocks 1..8 in about 1 movement.")
+    expect(lastLine(whole(1, 8, 1))).toBe(
+      "Outline blocks 1..8 in about 1 movement. Begin with the page line."
+    )
     expect(
       lastLine({
         gists: "inline",
@@ -349,6 +354,32 @@ describe("direct wording", () => {
 
 const section = (text: string, from: string, to: string): string =>
   text.slice(text.indexOf(from), text.indexOf(to))
+
+/** The first or a later part of a page split three ways. */
+const split = (part: number): OutlineWindow => ({
+  gists: "inline",
+  movementTarget: 2,
+  part,
+  parts: 3,
+  range: { end: 5, start: 3 },
+})
+
+describe("the page line", () => {
+  test("is asked for in the first window only, whether or not the page was split", () => {
+    expect(lastLine(split(1))).toEndWith(" Begin with the page line.")
+    expect(lastLine(split(2))).not.toContain("page line")
+  })
+
+  test("is described the same way to both outline prompts, with the same example", () => {
+    const page = section(OUTLINE_INSTRUCTIONS, "PAGE LINE", "MOVEMENTS")
+
+    expect(page).toContain("12 to 25 words")
+    expect(STRUCTURE_INSTRUCTIONS).toContain(page)
+    for (const instructions of [OUTLINE_INSTRUCTIONS, STRUCTURE_INSTRUCTIONS]) {
+      expect(instructions).toContain("\npage: Endgames teach chess better than openings")
+    }
+  })
+})
 
 describe("STRUCTURE_INSTRUCTIONS", () => {
   test("asks for ranges and headings only", () => {

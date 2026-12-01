@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { createMemoryArea } from "../storage/memory-area"
-import { arriveAt, insertRelated, MAX_TRAIL, nodeURL, redirect } from "./trail"
+import { arriveAt, insertRelated, MAX_TRAIL, nodeURL, redirect, withPageGist } from "./trail"
 import type { PageNode } from "./trail"
 import { trailStorage } from "./trail-storage"
 
@@ -28,6 +28,21 @@ describe("the trail", () => {
     expect(arriveAt(trail, "https://a/", "https://c/", "C, read")[2]?.title).toBe("C, read")
     expect(urls(arriveAt([], null, "https://first/", null))).toEqual(["https://first/"])
     expect(arriveAt([], null, "https://www.first.example/x", null)[0]?.title).toBe("first.example")
+  })
+
+  test("a page read takes its description as its gist, unless it already has one", () => {
+    const trail = [node("https://a/"), { ...node("https://b/"), gist: "Found." }]
+    expect(arriveAt(trail, null, "https://a/", "A", "About A.")[0]?.gist).toBe("About A.")
+    expect(arriveAt(trail, null, "https://b/", "B", "About B.")[1]?.gist).toBe("Found.")
+    expect(arriveAt([], null, "https://new/", "New", "About new.")[0]?.gist).toBe("About new.")
+    expect(arriveAt([], null, "https://new/", "New", "")[0]?.gist).toBeNull()
+  })
+
+  test("the outline's sentence on a page replaces whatever gist it had", () => {
+    const trail = [{ ...node("https://a/"), gist: "About A." }, node("https://b/")]
+    expect(withPageGist(trail, "https://a/", "A, outlined.")[0]?.gist).toBe("A, outlined.")
+    expect(withPageGist(trail, "https://a/", "")).toBe(trail)
+    expect(withPageGist(trail, "https://gone/", "Gone.")).toBe(trail)
   })
 
   test("pages found beside one go after it in order, and pages already there are not repeated", () => {

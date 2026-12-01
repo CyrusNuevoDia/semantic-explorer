@@ -7,7 +7,7 @@ import { createLineFeed } from "./line-feed.ts"
 import type { BlockRange, Movement } from "./movement.ts"
 import { createTextFlow } from "./text-flow.ts"
 import type { TextFlow } from "./text-flow.ts"
-import { leadingWords } from "./words.ts"
+import { countWords, leadingWords } from "./words.ts"
 
 /**
  * What the outline stream reports, in the order a panel should apply it.
@@ -16,6 +16,8 @@ import { leadingWords } from "./words.ts"
  *   model's claim and may still move when the movement closes.
  * - `gist`: more gist text for the open movement. Append `delta` to what is already shown.
  * - `close`: the movement is final. Replace the row with `movement`.
+ * - `page`: the whole page's gist, from a `page:` line before the first heading. Reported once,
+ *   whole, when its line ends; a stream without that line never reports it.
  */
 export type OutlineEvent =
   | {
@@ -26,6 +28,7 @@ export type OutlineEvent =
     }
   | { readonly type: "gist"; readonly id: number; readonly delta: string }
   | { readonly type: "close"; readonly movement: Movement }
+  | { readonly type: "page"; readonly gist: string }
 
 /**
  * A place where the model's output broke the format and was fixed or left out.
@@ -39,7 +42,7 @@ export type OutlineEvent =
  * - `extended`: the last movement stopped short and was run to the last block.
  * - `fallback`: there was no usable movement, so one movement covers everything.
  * - `empty-heading`: a movement had a range but no heading text and got the fallback heading.
- * - `gist-cut`: a gist ran past the word limit and was cut there.
+ * - `gist-cut`: a gist, or the page's gist, ran past the word limit and was cut there.
  * - `skipped-line`: a line of stray text was ignored: a preamble, a heading with no range, a second
  *   gist, or text with no movement to belong to. Blank lines and code fences are not counted.
  */
@@ -125,6 +128,12 @@ const CLOSING_HASHES = /^(?<body>.*\S)\s+(?<closing>#+)$/su
 const BOLD = /^(?<mark>\*\*|\*)(?<inner>[^*]+)\k<mark>$/u
 
 const FALLBACK_HEADING_WORDS = 8
+
+// The page's gist leads the stream as `page: …`, possibly in bold or behind a list marker.
+const PAGE_LABEL = /^[>*_-]*\s*page(?:\*\*|__)?\s*[:：](?:\*\*|__)?\s*/iu
+
+// Every prefix of a page label matches this, so such a line waits until it can be told apart.
+const MAYBE_PAGE_LABEL = /^[\s>*_-]*p?a?g?e?[\s*_:：]*$/iu
 
 /**
  * Removes markdown the model wrapped around a heading, and nothing else, since a heading taken
@@ -238,6 +247,22 @@ export const createOutlineParser = (
   let accepting = false
   let takingLine = false
   let ended = false
+  let pageGist = ""
+
+  // A page line is read only before the first heading, and only once.
+  const awaitsPage = (): boolean => open === undefined && closed.length === 0 && pageGist === ""
+
+  const takePage = (line: string): void => {
+    const text = line.slice(PAGE_LABEL.exec(line)?.[0].length ?? 0).trim()
+    if (text === "") {
+      return
+    }
+    pageGist = leadingWords(text, MAX_GIST_WORDS)
+    if (countWords(text) > MAX_GIST_WORDS) {
+      repairs.push("gist-cut")
+    }
+    events.push({ gist: pageGist, type: "page" })
+  }
 
   const fallback = (range: BlockRange): string => {
     const heading = fallbackHeading(range)
@@ -381,15 +406,29 @@ export const createOutlineParser = (
 
   const feed = createLineFeed<GistStart>({
     begin: beginText,
-    // Any `#` line is held whole: only its full text says whether it is a heading.
-    classify: (prefix) => (prefix.startsWith("#") ? WHOLE : classifyGistLine(prefix)),
+    // Any `#` line is held whole: only its full text says whether it is a heading. So is a page
+    // line, which is shown only once it is complete.
+    classify: (prefix) => {
+      if (prefix.startsWith("#")) {
+        return WHOLE
+      }
+      if (awaitsPage() && PAGE_LABEL.test(prefix)) {
+        return WHOLE
+      }
+      return awaitsPage() && MAYBE_PAGE_LABEL.test(prefix) ? undefined : classifyGistLine(prefix)
+    },
     finish: () => {
       takingLine = false
     },
-    settle: settleGistLine,
+    settle: (line) => (awaitsPage() && PAGE_LABEL.test(line) ? WHOLE : settleGistLine(line)),
     text: takeText,
     whole: (line) => {
       const text = line.trim()
+
+      if (awaitsPage() && PAGE_LABEL.test(text)) {
+        takePage(text)
+        return
+      }
 
       if (text === "") {
         if (open?.gistState === "open") {
