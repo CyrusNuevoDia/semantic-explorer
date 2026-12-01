@@ -1,19 +1,16 @@
 import { Settings2Icon } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import { useShallow } from "zustand/react/shallow"
 
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 
-import { AccountBar } from "./account-bar"
-import { Fold } from "./fold"
 import { Notice, PageTitle, SignInStatusNotice } from "./notice"
 import { OutlineList } from "./outline-list"
 import { useActions, usePanel } from "./panel-context"
 import { usePlaceKeeper } from "./place-keeper"
-import { SettingsBar, TypeSettings } from "./settings-bar"
+import { SettingsScreen } from "./settings-screen"
 import { panelStatus } from "./status"
 import { StopButton } from "./tree-row"
 import { useAppearance } from "./use-appearance"
@@ -100,29 +97,16 @@ export const App = () => {
   const settingsOpen = usePanel((state) => state.settingsOpen)
   const hasRows = usePanel((state) => state.outline.keys.length > 0)
   // With other pages beside this one, the tree stays, and what the panel has to say about this
-  // page (outline it, an error, no text) goes under its node.
+  // page (an error, no text) goes under its node.
   const hasTrail = usePanel((state) => state.trail.length > 1)
-  // A page that can be read is a node of the tree from the start, with what to do about it (outline
-  // it) under it.
+  // A page that can be read is a node of the tree from the start, closed until it is outlined.
   const readable = usePanel((state) => state.page.state === "extracted")
   const signedIn = usePanel((state) => state.account.state === "signed-in")
   const extracted = usePanel((state) => state.page.state === "extracted")
   const { stop, toggleSettings } = useActions()
-  const settings = useRef<HTMLElement>(null)
   const content = useRef<HTMLElement>(null)
   usePlaceKeeper(content)
   useAppearance()
-
-  // Tabbing into the settings while they are folded away opens them, so focus is never on a
-  // control that cannot be seen.
-  useEffect(() => {
-    const region = settings.current
-    if (region === null || settingsOpen) {
-      return
-    }
-    region.addEventListener("focusin", toggleSettings)
-    return () => region.removeEventListener("focusin", toggleSettings)
-  }, [settingsOpen, toggleSettings])
 
   return (
     <main
@@ -135,69 +119,54 @@ export const App = () => {
       className="flex min-h-screen flex-col gap-4 pb-8"
       ref={content}
     >
-      {/* The outline is what the panel is for, so everything else is one sticky line: the run
-          while there is one, or else the controls for the whole tree, and a single control that
-          discloses the account and the settings. The side panel's own title bar names the
-          extension, so the panel does not, and a signed-out panel has no header at all. The
-          settings open in one place, directly under that line, whatever else is showing, and
-          stay with it, so they can be reached from anywhere in a long outline. */}
-      {signedIn ? (
-        <div className="bar bg-background sticky top-0 z-10 border-b">
-          {/* One gutter, 12 px, for the bar and the settings under it: it puts the run's spinner
-              on the tree's dot column. The controls are one cluster at the right, the same
-              whether a run is going or not. */}
-          <header className="flex min-h-12 items-center gap-1 px-3 py-1">
-            {status === "outlining" ? <RunStatus /> : null}
-            {/* Regenerate sits right before Inline, as the user placed it. */}
-            <span className="ml-auto flex items-center gap-1">
-              {status === "outlining" ? (
-                <StopButton action="stop" onClick={stop} size="icon-lg" />
-              ) : null}
-              {status === "ready" ? <Regenerate /> : null}
-              {INLINE_VIEW && extracted ? <InlineToggle /> : null}
-            </span>
-            <Button
-              aria-controls="settings"
-              aria-expanded={settingsOpen}
-              aria-label="Settings"
-              data-osz-action="settings"
-              onClick={toggleSettings}
-              size="icon-lg"
-              variant="ghost"
-            >
-              <Settings2Icon />
-            </Button>
-          </header>
-          <Fold open={settingsOpen}>
-            <section
-              aria-label="Settings"
-              className="grid gap-4 pt-1 pb-4"
-              id="settings"
-              ref={settings}
-            >
-              <div className="px-3">
-                <AccountBar />
-              </div>
-              <Separator />
-              <div className="grid gap-4 px-3">
-                <SettingsBar />
-                <TypeSettings />
-              </div>
-            </section>
-          </Fold>
-        </div>
-      ) : null}
-      {/* With an outline, the page's title is the tree's top node and anything the panel has to
-          say about the run sits under it, above the sections. */}
-      {signedIn && (hasRows || hasTrail || readable) ? (
-        <OutlineList notice={<Notice error={error} status={status} />} />
-      ) : (
-        <>
-          {signedIn ? <PageTitle /> : null}
-          <Notice error={error} status={status} />
-        </>
-      )}
-      <SignInStatusNotice />
+      {/* The settings cover the outline without touching it: while they are shown, the outline
+          keeps its place, its open nodes and its focus, and is inert. */}
+      <div className="contents" inert={signedIn && settingsOpen}>
+        {/* The outline is what the panel is for, so everything else is one sticky line: the run
+            while there is one, or else the controls for the whole tree, and the control that opens
+            the settings. The side panel's own title bar names the extension, so the panel does
+            not, and a signed-out panel has no header at all. */}
+        {signedIn ? (
+          <div className="bar bg-background sticky top-0 z-10 border-b">
+            {/* A 12 px gutter, which puts the run's spinner on the tree's dot column. The controls
+                are one cluster at the right, the same whether a run is going or not. */}
+            <header className="flex min-h-12 items-center gap-1 px-3 py-1">
+              {status === "outlining" ? <RunStatus /> : null}
+              {/* Regenerate sits right before Inline, as the user placed it. */}
+              <span className="ml-auto flex items-center gap-1">
+                {status === "outlining" || status === "waiting" ? (
+                  <StopButton action="stop" onClick={stop} size="icon-lg" />
+                ) : null}
+                {status === "ready" ? <Regenerate /> : null}
+                {INLINE_VIEW && extracted ? <InlineToggle /> : null}
+              </span>
+              <Button
+                aria-controls="settings"
+                aria-expanded={settingsOpen}
+                aria-label="Settings"
+                data-osz-action="settings"
+                onClick={toggleSettings}
+                size="icon-lg"
+                variant="ghost"
+              >
+                <Settings2Icon />
+              </Button>
+            </header>
+          </div>
+        ) : null}
+        {/* With an outline, the page's title is the tree's top node and anything the panel has to
+            say about the run sits under it, above the sections. */}
+        {signedIn && (hasRows || hasTrail || readable) ? (
+          <OutlineList notice={<Notice error={error} status={status} />} />
+        ) : (
+          <>
+            {signedIn ? <PageTitle /> : null}
+            <Notice error={error} status={status} />
+          </>
+        )}
+        <SignInStatusNotice />
+      </div>
+      {signedIn ? <SettingsScreen /> : null}
     </main>
   )
 }

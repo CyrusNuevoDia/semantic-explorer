@@ -125,7 +125,7 @@ describe("signed in", () => {
   test("font size and font family change the panel's type and survive a reload", async () => {
     const { page, tabId } = await openTab(browser, fixtureURL("essay.html?fonts"))
     const { errors, panel } = await openWatchedPanel(browser, tabId)
-    // The settings sit behind the top bar's settings button; the panel's status does not matter.
+    // The settings are a screen opened from the top bar; the panel's status does not matter.
     await openSettings(panel)
     await panel.locator('[data-osz-setting="font-size"]').waitFor({ timeout: 30_000 })
     // The default size is 17 px; the setting takes 14 to 28.
@@ -134,6 +134,8 @@ describe("signed in", () => {
     const size = 21
     const family = "Georgia"
     await setSetting(panel, "font-size", String(size))
+    // A family of the reader's own is typed under Custom, which shows the field.
+    await setSetting(panel, "font-preset", "custom")
     await setSetting(panel, "font-family", family)
     await until(async () => {
       const now = await typeOf(panel)
@@ -144,6 +146,45 @@ describe("signed in", () => {
       const now = await typeOf(panel)
       return now.size === size && now.family.includes(family)
     }, Date.now() + 5000)
+    // A family that is no preset reopens as Custom, with the field showing it.
+    await openSettings(panel)
+    expect(await panel.locator('[data-osz-setting="font-preset"]').inputValue()).toBe("custom")
+    expect(await panel.locator('[data-osz-setting="font-family"]').inputValue()).toBe(family)
+    expect(panelErrors(errors)).toEqual([])
+    await panel.close()
+    await page.close()
+  }, 30_000)
+
+  test("settings are a screen of their own, and Escape and Back return to the panel", async () => {
+    const { page, tabId } = await openTab(browser, fixtureURL("essay.html?settings-screen"))
+    const { errors, panel } = await openWatchedPanel(browser, tabId)
+    const open = panel.locator('[data-osz-action="settings"]')
+    const screen = panel.locator("#settings")
+    await openSettings(panel)
+    expect(await open.getAttribute("aria-expanded")).toBe("true")
+    expect(await screen.getAttribute("aria-hidden")).toBe("false")
+    // The outline under the screen keeps its place and cannot be reached.
+    expect(await panel.locator("[inert] .bar").count()).toBe(1)
+    await panel.keyboard.press("Escape")
+    await until(
+      async () => (await open.getAttribute("aria-expanded")) === "false",
+      Date.now() + 5000
+    )
+    expect(await panel.locator("[inert]").count()).toBe(0)
+    // Focus goes back to the control that opened the screen.
+    expect(
+      await panel.evaluate(() => {
+        const active = document.activeElement
+        return active instanceof HTMLElement ? active.dataset.oszAction : undefined
+      })
+    ).toBe("settings")
+
+    await openSettings(panel)
+    await panel.locator('[data-osz-action="settings-close"]').click()
+    await until(
+      async () => (await open.getAttribute("aria-expanded")) === "false",
+      Date.now() + 5000
+    )
     expect(panelErrors(errors)).toEqual([])
     await panel.close()
     await page.close()

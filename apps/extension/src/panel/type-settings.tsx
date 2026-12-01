@@ -1,0 +1,137 @@
+import { NumberField } from "@base-ui/react/number-field"
+import { MinusIcon, PlusIcon } from "lucide-react"
+import { useState } from "react"
+import type { ChangeEvent } from "react"
+
+import { Input } from "@/components/ui/input"
+
+import { FONT_SIZE_RANGE, fontSizeOf } from "../settings/appearance"
+import { useActions, usePanel } from "./panel-context"
+import { RowSelect, SettingsGroup, SettingsRow } from "./settings-group"
+
+// Typefaces to pick without typing one. The value saved is the font-family list itself, the same
+// string a reader could type under Custom, so a preset is never more than a shortcut.
+const PRESETS = [
+  { family: "", name: "Default (Geist)" },
+  { family: "system-ui, sans-serif", name: "System" },
+  { family: "ui-serif, Charter, Georgia, serif", name: "Serif" },
+  { family: "ui-monospace, Menlo, monospace", name: "Monospace" },
+] as const
+
+// The select's value for "the reader types a family". Every preset's family is a list with a
+// comma or empty, so it cannot be this.
+const CUSTOM = "custom"
+
+const presetOf = (family: string): string | undefined =>
+  PRESETS.find((preset) => preset.family === family)?.family
+
+const STEP =
+  "text-muted-foreground hover:text-foreground flex size-8 items-center justify-center transition-[color] duration-150 ease-out disabled:opacity-40 motion-safe:active:not-disabled:scale-[0.96] motion-safe:transition-[color,scale]"
+
+/**
+ * The panel's type size as a stepper, in whole pixels within range. Typing a size works too: it
+ * is saved as soon as it is a size the panel takes, and an emptied field is the default. The
+ * field keeps what the reader types rather than following the store, so a save arriving mid-number
+ * never moves the cursor.
+ */
+const FontSize = () => {
+  const saved = usePanel((state) => state.saved.fontSize ?? null)
+  const { saveSetting } = useActions()
+  const handleValueChange = (value: number | null): void => {
+    if (value === null) {
+      saveSetting("fontSize", null)
+    } else if (fontSizeOf(String(value)) === value) {
+      saveSetting("fontSize", String(value))
+    }
+  }
+
+  return (
+    <NumberField.Root
+      defaultValue={fontSizeOf(saved)}
+      id="setting-font-size"
+      max={FONT_SIZE_RANGE.max}
+      min={FONT_SIZE_RANGE.min}
+      onValueChange={handleValueChange}
+      step={1}
+    >
+      <NumberField.Group className="bg-muted has-focus-visible:ring-ring/50 flex h-8 items-center rounded-lg transition-[box-shadow] duration-150 ease-out has-focus-visible:ring-3">
+        <NumberField.Decrement aria-label="Smaller" className={`${STEP} rounded-l-lg`}>
+          <MinusIcon className="size-3.5" />
+        </NumberField.Decrement>
+        <span className="flex items-baseline text-sm tabular-nums">
+          <NumberField.Input
+            className="w-[2.5ch] bg-transparent text-right outline-none"
+            data-osz-setting="font-size"
+          />
+          <span className="text-muted-foreground pl-0.5">px</span>
+        </span>
+        <NumberField.Increment aria-label="Larger" className={`${STEP} rounded-r-lg`}>
+          <PlusIcon className="size-3.5" />
+        </NumberField.Increment>
+      </NumberField.Group>
+    </NumberField.Root>
+  )
+}
+
+/**
+ * The panel's typeface: a few presets, or Custom, which shows a field for any font-family list,
+ * starting from the family in use. Custom stays chosen while its field is empty, which saves the
+ * default, so the field does not vanish from under the reader as they clear it to type another.
+ */
+const FontFamily = () => {
+  const family = usePanel((state) => state.saved.fontFamily ?? "")
+  const { saveSetting } = useActions()
+  const [custom, setCustom] = useState(() => presetOf(family) === undefined)
+  const handlePresetChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+    const { value } = event.target
+    setCustom(value === CUSTOM)
+    if (value !== CUSTOM) {
+      saveSetting("fontFamily", value === "" ? null : value)
+    }
+  }
+  const handleFamilyChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const { value } = event.target
+    saveSetting("fontFamily", value.trim() === "" ? null : value)
+  }
+
+  return (
+    <SettingsRow label="Font" labelFor="setting-font">
+      <RowSelect
+        data-osz-setting="font-preset"
+        id="setting-font"
+        onChange={handlePresetChange}
+        value={custom ? CUSTOM : (presetOf(family) ?? "")}
+      >
+        {PRESETS.map((preset) => (
+          <option key={preset.name} value={preset.family}>
+            {preset.name}
+          </option>
+        ))}
+        <option value={CUSTOM}>Custom…</option>
+      </RowSelect>
+      {custom ? (
+        <Input
+          aria-label="Font family"
+          autoComplete="off"
+          // Filled like the stepper, rather than a bordered box inside the bordered group.
+          className="bg-muted dark:bg-muted basis-full border-0 text-sm"
+          data-osz-setting="font-family"
+          defaultValue={family}
+          onChange={handleFamilyChange}
+          placeholder="Georgia, serif"
+          spellCheck={false}
+        />
+      ) : null}
+    </SettingsRow>
+  )
+}
+
+/** The panel's typeface and size. Each change is saved as it is made and shows at once. */
+export const TypeSettings = () => (
+  <SettingsGroup title="Appearance">
+    <FontFamily />
+    <SettingsRow label="Font size" labelFor="setting-font-size">
+      <FontSize />
+    </SettingsRow>
+  </SettingsGroup>
+)

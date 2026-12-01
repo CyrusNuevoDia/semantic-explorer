@@ -68,9 +68,9 @@ describe("panel notices", () => {
         slug: "model",
       },
     ]
-    const alert = '<p role="alert">Your settings could not be saved.</p>'
-    expect(render({ account, models })).not.toContain(alert)
-    expect(render({ account, models, settingsSaveFailed: true })).toContain(alert)
+    const alert = /<p [^>]*role="alert">Your settings could not be saved.<\/p>/u
+    expect(render({ account, models })).not.toMatch(alert)
+    expect(render({ account, models, settingsSaveFailed: true })).toMatch(alert)
   })
 
   test("closed and discarded tabs keep the restricted status and explain what happened", () => {
