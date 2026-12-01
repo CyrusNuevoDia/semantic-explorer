@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { createMemoryCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
 import { DISCOVERY_URL } from "@open-semantic-zoom/chatgpt/endpoints"
 import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
-import { createSession } from "@open-semantic-zoom/chatgpt/session"
+import { CREDENTIAL_LOCK, createSession } from "@open-semantic-zoom/chatgpt/session"
 import { createFakeFetch, FAKE_DISCOVERY, jsonResponse } from "@open-semantic-zoom/chatgpt/testing"
 import type { RecordedRequest } from "@open-semantic-zoom/chatgpt/testing"
 
@@ -191,6 +191,32 @@ describe("the worker's sign-in tab", () => {
     expect(statuses.at(-1)?.phase).toBe("pending")
     // The sign-out as a whole is still waiting on the issuer.
     expect(await Promise.race([leaving, Bun.sleep(20).then(() => "waiting")])).toBe("waiting")
+  })
+
+  test("account data is cleared only once the credentials are gone, after a refresh holding them", async () => {
+    const { cleared, deps, flow } = setup(() => jsonResponse({}, 200))
+    await deps.store.writeCredentials({
+      accessToken: "test-access",
+      clientId: "saved-client",
+      earliestRefreshAt: null,
+      expiresAt: Date.now() + 3_600_000,
+      identity: { email: null, name: null, sub: "test-account" },
+      refreshToken: "test-refresh",
+      scopes: [],
+    })
+    // A refresh elsewhere holds the credential lock.
+    const refresh = Promise.withResolvers<null>()
+    const holding = deps.lock(CREDENTIAL_LOCK, () => refresh.promise)
+    const leaving = flow.signOut()
+    await Bun.sleep(5)
+    // Another panel could still read the account now, so nothing of it is cleared yet.
+    expect(await deps.store.readCredentials()).not.toBeNull()
+    expect(cleared()).toBe(0)
+    refresh.resolve(null)
+    await holding
+    await leaving
+    expect(await deps.store.readCredentials()).toBeNull()
+    expect(cleared()).toBe(1)
   })
 
   test("a revocation that fails late does not take the status from a sign-in started meanwhile", async () => {

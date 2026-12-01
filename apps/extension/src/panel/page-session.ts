@@ -45,10 +45,13 @@ import { applyExploreState, SEARCHING } from "./explore-rows"
 import type { MarkFacts, MarkName, Marks } from "./marks"
 import { applyOutlineEvents, dropWindows, movementOfRow, rowsFromMovements } from "./outline-rows"
 import type { GistUpdate, MovementRow, WindowEvents } from "./outline-rows"
-import { errorActions, runStateAfter } from "./status"
+import { runStateAfter } from "./status"
 import { NO_PAGE } from "./store"
 import type { ExploreState, PanelState, PanelStore, RelatedState, RunState } from "./store"
 import { insertRelated } from "./trail"
+
+/** How a page is named to the model: by its title and its URL without the fragment. */
+export type PageIdentity = { readonly title: string; readonly url: string }
 
 /** What a page session works with. Everything that touches the browser is passed in. */
 export type PageSessionDeps = {
@@ -101,11 +104,6 @@ export type PageSession = {
   /** Requests again the parts of a movement's compact rendition that failed, and only those. */
   readonly retryCompact: (start: number) => void
   /**
-   * Requests again every compact rendition that failed because the sign-in was refused, once the
-   * user has signed in again. Their only other control is the one that led here.
-   */
-  readonly retryAfterSignIn: () => void
-  /**
    * Requests the explore bullets of every open node (`exploring`) that has none yet and whose
    * own text is final: a point once its section's points are all written, a bullet once its
    * parent's bullets are. A node opened earlier waits for that and then starts.
@@ -122,11 +120,21 @@ export type PageSession = {
   readonly findRelated: () => void
   /** Cancels the search for the pages beside this one, keeping the pages it found. */
   readonly stopRelated: () => void
+  /** The pages beside this one, once a search for them completed or the cache had them. */
+  readonly relatedFound: () => readonly RelatedPage[] | null
+  /**
+   * Takes the pages an earlier session of the same page found, so that they are shown, and cached
+   * with this session's outline, without searching again. None leaves the session as it is.
+   */
+  readonly adoptRelated: (pages: readonly RelatedPage[]) => void
   /**
    * Moves the session to another cache entry, for a page whose URL changed under the same
    * content. A finished outline is copied to it; an unfinished one is saved there when it is done.
+   * Requests from then on name the page by its new title and URL. Pages found beside it under the
+   * old URL were found for that page, so they are not carried over, and a search for them that is
+   * still running is stopped.
    */
-  readonly rekey: (entry: PageCacheEntry | null) => void
+  readonly rekey: (entry: PageCacheEntry | null, page: PageIdentity) => void
   /**
    * Stops the outline run that is under way: its requests are aborted, what has arrived stays,
    * and the run ends as cancelled, so the rest can be asked for again with `retryFailed`.
@@ -172,6 +180,7 @@ type Pending =
       readonly status: RelatedState["status"]
       readonly error: ChatGPTError | null
     }
+  | { readonly kind: "sections-found" }
   | { readonly kind: "run"; readonly run: RunState }
 
 // What a request is for, as `osz:request-sent` names it.
@@ -194,6 +203,14 @@ type CompactJob = {
   readonly parts: readonly BlockRange[]
   readonly ended: Map<number, CompactOutcome>
 }
+
+// Requests about to start: what they show at once, and the calls that make them.
+type Starts = { readonly patch: Partial<PanelState>; readonly runs: readonly (() => void)[] }
+
+// A request about to start, and the state it shows while it runs.
+type Started<S> = { readonly state: S; readonly run: () => void }
+
+const NO_STARTS: Starts = { patch: {}, runs: [] }
 
 type GistCall = { readonly start: number; readonly ended: Promise<GistOutcome> }
 
@@ -310,9 +327,13 @@ const reduce = (state: PanelState, items: readonly Pending[]): Partial<PanelStat
   let compact: Map<number, CompactState> | undefined
   let { run } = state
 
+  let { sectionsFound } = state
+
   for (const item of items) {
     if (item.kind === "run") {
       ;({ run } = item)
+    } else if (item.kind === "sections-found") {
+      sectionsFound = true
     } else if (
       item.kind === "explore" ||
       item.kind === "explore-end" ||
@@ -338,9 +359,10 @@ const reduce = (state: PanelState, items: readonly Pending[]): Partial<PanelStat
   return {
     compact: compact ?? state.compact,
     explore: reduceExplore(state.explore, items),
-    related: reduceRelated(state.related, items),
     outline: applyOutlineEvents(state.outline, updates),
+    related: reduceRelated(state.related, items),
     run,
+    sectionsFound,
   }
 }
 
@@ -396,6 +418,23 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
   let relatedJob: AbortController | null = null
   // The node the next page found beside this one goes after: this page, then the last one found.
   let relatedAfter = deps.pageURL
+  // The page as requests name it, which a URL change under the same content moves.
+  let identity: PageIdentity = { title: deps.pageTitle, url: deps.pageURL }
+  // The pages beside this one, once complete.
+  let foundRelated: readonly RelatedPage[] | null = null
+
+  // Keeps complete related pages: with the cached outline, or for it when it is done.
+  const keepRelated = async (pages: readonly RelatedPage[]): Promise<void> => {
+    foundRelated = pages
+    if (pendingExplore === null) {
+      if (finished !== null) {
+        finished = { ...finished, related: pages }
+        await cache?.writeRelated(pages, finished.revision)
+      }
+    } else {
+      pendingRelated = pages
+    }
+  }
   const exploreJobs = new Map<ExplorePath, ExploreJob>()
   let windows: readonly OutlineWindow[] = []
   // Aborted to stop a run without ending the session, and replaced for the next run.
@@ -516,14 +555,16 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       if (finished !== null) {
         const compact = { ...finished.compact, [formatRange(movement.range)]: paragraphs }
         finished = { ...finished, compact }
+        await cache?.writeCompact(movement.range, paragraphs, finished.revision)
       }
-      await cache?.writeCompact(movement.range, paragraphs)
     } else {
       pendingCompact.set(formatRange(movement.range), paragraphs)
     }
   }
 
-  const startCompact = (row: MovementRow): void => {
+  // Takes on a row's points: its job, and the state to show while they arrive. The requests are
+  // made by `run`, once that state has been written.
+  const beginCompact = (row: MovementRow): Started<CompactState> => {
     const position = positionOf(row.start)
     const movement = movementOfRow(row, position)
     // A long movement is retold in several parts at once, each a request of its own.
@@ -536,17 +577,15 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       position,
     }
     compactJobs.set(row.start, job)
-    store.setState((state) => ({
-      compact: new Map(state.compact).set(row.start, {
-        error: null,
-        parts: parts.map(() => []),
-        status: "streaming",
-      }),
-    }))
-    void retellParts(
-      job,
-      parts.map((_, index) => index)
-    )
+    return {
+      run: () => {
+        void retellParts(
+          job,
+          parts.map((_, index) => index)
+        )
+      },
+      state: { error: null, parts: parts.map(() => []), status: "streaming" },
+    }
   }
 
   // Runs again only the parts of a failed rendition that did not finish; the rest stay on screen.
@@ -581,17 +620,23 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     void retellParts(job, missing)
   }
 
-  const syncCompact = (): void => {
-    const { compact, expanded, outline } = store.getState()
+  // The points to ask for now: of every final section that is open and has none. Until a row is
+  // final its last block can still move, and the retelling is built from its range. It need not
+  // wait for the gist, which only orients the retelling.
+  const compactStarts = (state: PanelState): Starts => {
+    const { compact, expanded, outline } = state
+    let next: Map<number, CompactState> | undefined
+    const runs: (() => void)[] = []
     for (const start of expanded) {
       const row = outline.rows.get(start)
-      const status = compact.get(start)?.status ?? "idle"
-      // Until a row is final its last block can still move, and the retelling is built from its
-      // range. It need not wait for the gist, which only orients the retelling.
-      if (row?.final === true && status === "idle") {
-        startCompact(row)
+      if (row?.final === true && (compact.get(start)?.status ?? "idle") === "idle") {
+        const begun = beginCompact(row)
+        next ??= new Map(compact)
+        next.set(start, begun.state)
+        runs.push(begun.run)
       }
     }
+    return next === undefined ? NO_STARTS : { patch: { compact: next }, runs }
   }
 
   const runExplore = async (
@@ -605,7 +650,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     let painted = false
     const outcome = await exploreBullet(
       { ...callDeps, exploreSlots, signal: exploreSignal },
-      { ...subject, pageTitle: deps.pageTitle, pageURL: deps.pageURL },
+      { ...subject, pageTitle: identity.title, pageURL: identity.url },
       {
         events: (events) => {
           if (exploreSignal.aborted) {
@@ -644,26 +689,48 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     if (pendingExplore === null) {
       if (finished !== null) {
         finished = { ...finished, explore: { ...finished.explore, [path]: outcome.bullets } }
+        await cache?.writeExplore(path, outcome.bullets, finished.revision)
       }
-      await cache?.writeExplore(path, outcome.bullets)
     } else {
       pendingExplore.set(path, outcome.bullets)
     }
   }
 
-  const syncExplore = (): void => {
-    const state = store.getState()
+  // The explore requests to make now: of every open node that has none and whose own text is
+  // final.
+  const exploreStarts = (state: PanelState): Starts => {
+    let next: Map<ExplorePath, ExploreState> | undefined
+    const runs: (() => void)[] = []
     for (const path of state.exploring) {
       const subject =
         (state.explore.get(path)?.status ?? "idle") === "idle" ? subjectOf(state, path) : null
       if (subject !== null) {
         const job: ExploreJob = { controller: new AbortController() }
         exploreJobs.set(path, job)
-        store.setState((latest) => ({ explore: new Map(latest.explore).set(path, SEARCHING) }))
-        void runExplore(path, job, subject)
+        next ??= new Map(state.explore)
+        next.set(path, SEARCHING)
+        runs.push(() => {
+          void runExplore(path, job, subject)
+        })
       }
     }
+    return next === undefined ? NO_STARTS : { patch: { explore: next }, runs }
   }
+
+  // Writes what starting requests shows in one store update, then makes the requests.
+  const startAll = (starting: (state: PanelState) => Starts): void => {
+    const starts = starting(store.getState())
+    if (starts !== NO_STARTS) {
+      store.setState(starts.patch)
+    }
+    for (const run of starts.runs) {
+      run()
+    }
+  }
+
+  const syncCompact = (): void => startAll(compactStarts)
+
+  const syncExplore = (): void => startAll(exploreStarts)
 
   // The explore state without the nodes `dropped` names, open or not, and their requests.
   const dropExplore = (
@@ -694,7 +761,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     const job = new AbortController()
     relatedJob = job
     const relatedSignal = AbortSignal.any([signal, job.signal])
-    relatedAfter = deps.pageURL
+    relatedAfter = identity.url
     store.setState({ related: { error: null, status: "searching" } })
     // The finished sections stand in for the page; before there are any, its opening text does.
     const sections = outline.keys.flatMap((key) => {
@@ -704,7 +771,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     let painted = false
     const outcome = await relatedPages(
       { ...callDeps, exploreSlots, signal: relatedSignal },
-      { pageTitle: deps.pageTitle, pageURL: deps.pageURL, sections },
+      { pageTitle: identity.title, pageURL: identity.url, sections },
       {
         events: (pages) => {
           if (relatedSignal.aborted) {
@@ -740,14 +807,18 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       pages: outcome.pages.length,
     })
     batcher.add({ error: null, kind: "related-end", status: "ready" })
-    if (pendingExplore === null) {
-      if (finished !== null) {
-        finished = { ...finished, related: outcome.pages }
-      }
-      await cache?.writeRelated(outcome.pages)
-    } else {
-      pendingRelated = outcome.pages
+    await keepRelated(outcome.pages)
+  }
+
+  // The trail with the pages beside this one that arrived in `items`.
+  const insertFound = (state: PanelState, items: readonly Pending[]): Partial<PanelState> => {
+    const found = items.flatMap((item) => (item.kind === "related" ? item.pages : []))
+    if (found.length === 0) {
+      return {}
     }
+    const inserted = insertRelated(state.trail, relatedAfter, found, state.currentURL)
+    relatedAfter = inserted.after
+    return { trail: inserted.trail }
   }
 
   const batcher = createFrameBatcher<Pending>(scheduler, (items) => {
@@ -755,32 +826,26 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     if (signal.aborted) {
       return
     }
-    const found = items.flatMap((item) => (item.kind === "related" ? item.pages : []))
-    store.setState((state) => {
-      const reduced = reduce(state, items)
-      if (found.length === 0) {
-        return reduced
-      }
-      const inserted = insertRelated(state.trail, relatedAfter, found, state.currentURL)
-      relatedAfter = inserted.after
-      return { ...reduced, trail: inserted.trail }
-    })
+    // A closed row can be retold, and finished points or bullets can be explored: what that
+    // starts is shown in the same write as what led to it, and the requests follow it.
+    const closed = items.some(
+      (item) => item.kind === "outline" && item.events.some((event) => event.type === "close")
+    )
+    const ended = items.some((item) => item.kind === "compact-end" || item.kind === "explore-end")
+    const state = store.getState()
+    const next = { ...state, ...reduce(state, items), ...insertFound(state, items) }
+    const compactStarted = closed ? compactStarts(next) : NO_STARTS
+    const exploreStarted = ended ? exploreStarts({ ...next, ...compactStarted.patch }) : NO_STARTS
+    store.setState({ ...next, ...compactStarted.patch, ...exploreStarted.patch })
     arriving.clear()
-    if (items.some((item) => item.kind === "compact-end" || item.kind === "explore-end")) {
-      syncExplore()
+    for (const run of [...compactStarted.runs, ...exploreStarted.runs]) {
+      run()
     }
     if (paintMarks.length > 0) {
       // What was just applied is painted when this frame ends, which is before the next task.
       const due = paintMarks
       paintMarks = []
       scheduler.macrotask(() => markPainted(due))
-    }
-    if (
-      items.some(
-        (item) => item.kind === "outline" && item.events.some((event) => event.type === "close")
-      )
-    ) {
-      syncCompact()
     }
   })
 
@@ -827,7 +892,8 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
         total += count
       }
       marks.mark("osz:headings-complete", { movements: total, windows: windows.length })
-      store.setState({ sectionsFound: true })
+      // Shown with the rows still waiting for the next frame, not before them.
+      batcher.add({ kind: "sections-found" })
     }
   }
 
@@ -930,6 +996,14 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
         start: movement.range.start,
       }))
     )
+    if (stopping.signal.aborted && !signal.aborted) {
+      // Stopped: as on the first attempt, the rows stop waiting, and their partial words go.
+      for (const [start, gist] of again) {
+        if (!gist.ok) {
+          batcher.add({ gist: null, kind: "gist-end", start })
+        }
+      }
+    }
     return { gists: new Map([...result.gists, ...again]), structure: result.structure }
   }
 
@@ -962,6 +1036,7 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
         explore: Object.fromEntries(pendingExplore ?? []),
         movements,
         related: pendingRelated,
+        revision: crypto.randomUUID(),
       }
       void cache?.writeOutline(movements, finished)
       pendingCompact = null
@@ -1014,17 +1089,20 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       limiter.resetPeak()
       return runWindows(windows)
     },
-    rekey: (entry) => {
+    rekey: (entry, page) => {
+      const moved = page.url !== identity.url
+      identity = page
+      if (moved) {
+        relatedJob?.abort()
+        relatedJob = null
+        foundRelated = null
+        pendingRelated = null
+        finished = finished === null ? null : { ...finished, related: null }
+        store.setState({ related: NO_PAGE.related })
+      }
       cache = entry
       if (finished !== null) {
         void entry?.writeOutline(finished.movements, finished)
-      }
-    },
-    retryAfterSignIn: () => {
-      for (const [start, rendition] of store.getState().compact) {
-        if (rendition.error !== null && errorActions(rendition.error).signIn) {
-          retryCompact(start)
-        }
       }
     },
     retryCompact,
@@ -1089,13 +1167,14 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
       // Restored with the page's node expanded: the reader sees the page they came back to.
       // Its neighbours rebuild the trail around it, when the tab's trail was lost.
       const neighbours = page.related ?? []
+      foundRelated = page.related
       store.setState((state) => ({
         compact,
         explore,
         outline,
         related: page.related === null ? NO_PAGE.related : { error: null, status: "ready" },
         run: { state: "ready" },
-        trail: insertRelated(state.trail, deps.pageURL, neighbours, state.currentURL).trail,
+        trail: insertRelated(state.trail, identity.url, neighbours, state.currentURL).trail,
       }))
       marks.mark("osz:outline-complete", {
         cached: true,
@@ -1142,6 +1221,17 @@ export const createPageSession = (deps: PageSessionDeps): PageSession => {
     findRelated: () => {
       void findRelated()
     },
+    adoptRelated: (pages) => {
+      if (pages.length === 0 || store.getState().related.status !== "idle") {
+        return
+      }
+      store.setState((state) => ({
+        related: { error: null, status: "ready" },
+        trail: insertRelated(state.trail, identity.url, pages, state.currentURL).trail,
+      }))
+      void keepRelated(pages)
+    },
+    relatedFound: () => foundRelated,
     stopRelated: () => {
       const { status } = store.getState().related
       if (status === "searching" || status === "streaming") {

@@ -120,7 +120,7 @@ const windowOf = (call: ScriptedCall): Span => {
 }
 
 // A cached outline with nothing else cached for it.
-const NO_EXTRAS = { compact: {}, explore: {}, related: null }
+const NO_EXTRAS = { compact: {}, explore: {}, related: null, revision: "" }
 
 const SECTION = /Section: (?<name>\w+)/u
 
@@ -381,6 +381,33 @@ describe("outline", () => {
     await finished
   })
 
+  test("a frame that closes an open section writes once, its points already loading, and the count of sections comes with its rows", async () => {
+    const { paint, scripted, session, store } = start(plainPage(6))
+    store.setState({ expanded: new Set([1]) })
+    const finished = session.outline()
+    await settle()
+    const [structure] = scripted.calls
+    structure?.send("## 1..3 · First\ngist: One.\n")
+    await paint()
+    const seen: { readonly points: string; readonly rows: number; readonly found: boolean }[] = []
+    const unsubscribe = store.subscribe((state) => {
+      seen.push({
+        found: state.sectionsFound,
+        points: state.compact.get(1)?.status ?? "none",
+        rows: state.outline.keys.length,
+      })
+    })
+    structure?.send("## 4..6 · Second\ngist: Two.\n")
+    structure?.finish()
+    await finished
+    await settle()
+    // The stream has ended, but its last rows wait for the frame: so does the count.
+    expect(store.getState().sectionsFound).toBe(false)
+    await paint()
+    unsubscribe()
+    expect(seen).toEqual([{ found: true, points: "streaming", rows: 2 }])
+  })
+
   test("a delta arriving after a frame gets its paint mark only after the next frame", async () => {
     const { frames, left, scripted, session } = start(plainPage(4))
     const finished = session.outline()
@@ -468,6 +495,28 @@ describe("outline", () => {
     expect(store.getState().outline.rows.get(window.start)).toMatchObject({
       end: window.end,
       final: true,
+      gist: "",
+      gistStatus: "failed",
+      heading: "Half an outline",
+    })
+  })
+
+  test("a gist cut off with the stream is not kept when lines end in a bare CR", async () => {
+    const { paint, scripted, session, store } = start(blocks)
+    const finished = session.outline()
+    await settle()
+    const [broken, ...rest] = scripted.calls
+    const window = broken === undefined ? { end: 0, start: 0 } : windowOf(broken)
+    broken?.send(`## ${window.start}..${window.start + 1} · Half an outline\r`)
+    broken?.send("gist: Cut sh")
+    await settle()
+    broken?.fail(failure("interrupted"))
+    for (const call of rest) {
+      answerWindow(call)
+    }
+    await finished
+    await paint()
+    expect(store.getState().outline.rows.get(window.start)).toMatchObject({
       gist: "",
       gistStatus: "failed",
       heading: "Half an outline",
@@ -611,6 +660,26 @@ describe("outline", () => {
     await retried
     await paint()
     expect(store.getState().outline.rows.get(3)?.gist).toBe("Recovered.")
+  })
+
+  test("stopping a retried gist leaves its row failed, not streaming, and without its partial words", async () => {
+    const { paint, scripted, session, store } = start(plainPage(4))
+    const finished = session.outline()
+    await settle()
+    const [structure] = scripted.calls
+    structure?.send("## 1..2 · First\ngist: Ready.\n## 3..4 · Second\n")
+    structure?.finish()
+    await finished
+    await paint()
+    const retried = session.retryFailed()
+    await settle()
+    scripted.calls.at(-1)?.send("Half a")
+    await paint()
+    expect(store.getState().outline.rows.get(3)?.gistStatus).toBe("streaming")
+    session.stop()
+    await retried
+    await paint()
+    expect(store.getState().outline.rows.get(3)).toMatchObject({ gist: "", gistStatus: "failed" })
   })
 })
 
@@ -1020,12 +1089,13 @@ describe("compact parts", () => {
 
   test("a long movement is retold by parallel calls whose paragraphs stay in page order", async () => {
     const { cache, left, paint, scripted, session, store } = start(blocks)
-    await cache.writeOutline(movement === undefined ? [] : [movement])
+    await cache.writeOutline(movement === undefined ? [] : [movement], NO_EXTRAS)
     session.showCached({
       compact: {},
       explore: {},
       movements: movement === undefined ? [] : [movement],
       related: null,
+      revision: "",
     })
     store.setState({ expanded: EVERY_SECTION })
     session.syncCompact()
@@ -1069,6 +1139,7 @@ describe("compact parts", () => {
       explore: {},
       movements: movement === undefined ? [] : [movement],
       related: null,
+      revision: "",
     })
     store.setState({ expanded: EVERY_SECTION })
     session.syncCompact()
@@ -1122,6 +1193,7 @@ describe("compact parts", () => {
       explore: {},
       movements: movement === undefined ? [] : [movement],
       related: null,
+      revision: "",
     })
     store.setState({ expanded: EVERY_SECTION })
     session.syncCompact()
@@ -1142,12 +1214,13 @@ describe("compact parts", () => {
 
   test("retrying a failed rendition asks only for the parts that are missing", async () => {
     const { cache, paint, scripted, session, store } = start(blocks)
-    await cache.writeOutline(movement === undefined ? [] : [movement])
+    await cache.writeOutline(movement === undefined ? [] : [movement], NO_EXTRAS)
     session.showCached({
       compact: {},
       explore: {},
       movements: movement === undefined ? [] : [movement],
       related: null,
+      revision: "",
     })
     store.setState({ expanded: EVERY_SECTION })
     session.syncCompact()
@@ -1271,18 +1344,44 @@ describe("a page whose URL changes under the same content", () => {
     await settle()
     expect(await elsewhere.read()).toBeNull()
 
-    session.rekey(elsewhere)
+    session.rekey(elsewhere, { title: "Page", url: `${KEY.url}renamed` })
     await settle()
     expect(await elsewhere.read()).toEqual(await context.cache.read())
     const copied = await elsewhere.read()
     expect(Object.keys(copied?.compact ?? {})).toEqual([`1..${blocks.length}`])
   })
 
+  test("requests from then on name the page by its new URL, and what was found beside the old one stays behind", async () => {
+    const { elsewhere, paint, scripted, session, store } = start(blocks)
+    await elsewhere.writeOutline(movementsOver(blocks, 1), NO_EXTRAS)
+    session.showCached({ ...NO_EXTRAS, movements: movementsOver(blocks, 1) })
+    session.findRelated()
+    await settle()
+    const draft = scripted.calls.find(isRelated)
+    expect(draft?.request.input).toContain(KEY.url)
+
+    // The site moves the same content to another URL while the search runs.
+    const published = `${KEY.url}renamed`
+    session.rekey(elsewhere, { title: "Published", url: published })
+    await settle()
+    expect(draft?.open()).toBe(false)
+    expect(store.getState().related.status).toBe("idle")
+    await paint()
+    const copied = await elsewhere.read()
+    expect(copied?.related).toBeNull()
+
+    session.findRelated()
+    await settle()
+    const again = scripted.calls.findLast(isRelated)
+    expect(again?.request.input).toContain(published)
+    expect(again?.request.input).toContain("Published")
+  })
+
   test("an outline still running is saved under the new URL when it finishes", async () => {
     const { cache, elsewhere, paint, scripted, session } = start(blocks)
     const finished = session.outline()
     await settle()
-    session.rekey(elsewhere)
+    session.rekey(elsewhere, { title: "Page", url: `${KEY.url}renamed` })
     for (const call of scripted.calls) {
       answerWindow(call)
     }
@@ -1292,42 +1391,6 @@ describe("a page whose URL changes under the same content", () => {
     const saved = await elsewhere.read()
     expect(saved?.movements.length).toBe(1)
     expect(await cache.read()).toBeNull()
-  })
-})
-
-describe("after signing in again", () => {
-  const blocks = plainPage(4)
-  const [movement] = movementsOver(blocks, 1)
-
-  test("retellings the refused sign-in broke are requested again, and other failures are left", async () => {
-    const { paint, scripted, session, store } = start(blocks)
-    session.showCached({
-      compact: {},
-      explore: {},
-      movements: movement === undefined ? [] : [movement],
-      related: null,
-    })
-    store.setState({ expanded: EVERY_SECTION })
-    session.syncCompact()
-    await settle()
-    scripted.calls[0]?.fail(failure("signed-out"))
-    await paint()
-    await paint()
-    expect(store.getState().compact.get(1)?.error?.kind).toBe("signed-out")
-
-    session.retryAfterSignIn()
-    await settle()
-    expect(scripted.calls.length).toBe(2)
-    expect(store.getState().compact.get(1)?.status).toBe("streaming")
-
-    scripted.calls[1]?.fail(failure("unavailable"))
-    await paint()
-    await paint()
-    session.retryAfterSignIn()
-    await settle()
-    // A failure signing in does not fix keeps its own retry control.
-    expect(scripted.calls.length).toBe(2)
-    expect(store.getState().compact.get(1)?.status).toBe("error")
   })
 })
 
@@ -1352,12 +1415,16 @@ describe("explore", () => {
   // A cached page whose one section has its points, so they can be explored at once.
   const withPoints = async (options: Parameters<typeof start>[1] = {}) => {
     const context = start(blocks, options)
-    await context.cache.writeOutline(movements, { compact: { [`1..${blocks.length}`]: POINTS } })
+    await context.cache.writeOutline(movements, {
+      ...NO_EXTRAS,
+      compact: { [`1..${blocks.length}`]: POINTS },
+    })
     context.session.showCached({
       compact: { [`1..${blocks.length}`]: POINTS },
       explore: {},
       movements,
       related: null,
+      revision: "",
     })
     await context.paint()
     return context
@@ -1427,7 +1494,7 @@ describe("explore", () => {
   test("a node opened before its text is final waits, then asks with the trail down to it", async () => {
     const context = start(blocks)
     const { paint, scripted, session, store } = context
-    await context.cache.writeOutline(movements)
+    await context.cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     store.setState({ expanded: new Set([1]) })
     session.syncCompact()
@@ -1461,7 +1528,7 @@ describe("explore", () => {
   test("stopping a node that waits for its text to be final closes it, so it never asks", async () => {
     const context = start(blocks)
     const { paint, scripted, session, store } = context
-    await context.cache.writeOutline(movements)
+    await context.cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     store.setState({ expanded: new Set([1]) })
     session.syncCompact()
@@ -1540,7 +1607,7 @@ describe("explore", () => {
   test("points written again take the nodes opened on them along", async () => {
     const context = start(blocks)
     const { paint, scripted, session, store } = context
-    await context.cache.writeOutline(movements)
+    await context.cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     store.setState({ expanded: new Set([1]) })
     session.syncCompact()
@@ -1639,7 +1706,7 @@ describe("explore across a cached revisit", () => {
 
   test("cached points keep the parts they were written in, so explored paths still match", async () => {
     const { cache, paint, scripted, session, store, open } = start(blocks)
-    await cache.writeOutline(movements)
+    await cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     store.setState({ expanded: new Set([1]) })
     session.syncCompact()
@@ -1737,7 +1804,7 @@ describe("zooming out", () => {
         { gist: null, title: "Later", url: "https://example.net/two" },
       ],
     })
-    await cache.writeOutline(movements)
+    await cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     await paint()
     expect(scripted.calls.length).toBe(0)
@@ -1815,7 +1882,7 @@ describe("zooming out", () => {
 
   test("a failed request keeps what arrived and is asked again on the next zoom out", async () => {
     const { cache, paint, scripted, session, store } = start(blocks)
-    await cache.writeOutline(movements)
+    await cache.writeOutline(movements, NO_EXTRAS)
     session.showCached({ ...NO_EXTRAS, movements })
     session.findRelated()
     await settle()

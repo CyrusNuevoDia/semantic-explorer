@@ -22,6 +22,8 @@ const MOVEMENTS: Movement[] = [
 
 const page = (name: string): PageKey => ({ ...KEY, url: `https://example.com/${name}` })
 
+const REVISION = "revision-1"
+
 const PARAGRAPHS: CompactParagraph[] = [{ range: { end: 2, start: 1 }, text: "Retold." }]
 
 describe("pageStorageKey", () => {
@@ -61,13 +63,14 @@ describe("createPageCache", () => {
 
   test("returns a written outline, and only for the same page, content, model and prompts", async () => {
     const cache = createPageCache(createMemoryArea())
-    await cache.entry(KEY).writeOutline(MOVEMENTS)
+    await cache.entry(KEY).writeOutline(MOVEMENTS, { revision: REVISION })
 
     expect(await cache.entry(KEY).read()).toEqual({
       compact: {},
       explore: {},
       movements: MOVEMENTS,
       related: null,
+      revision: REVISION,
     })
     expect(await cache.entry({ ...KEY, fingerprint: "changed" }).read()).toBeNull()
     expect(await cache.entry({ ...KEY, model: "model-b" }).read()).toBeNull()
@@ -77,11 +80,11 @@ describe("createPageCache", () => {
   test("keeps every compact rendition when they are written at the same moment", async () => {
     const cache = createPageCache(createMemoryArea())
     const entry = cache.entry(KEY)
-    await entry.writeOutline(MOVEMENTS)
+    await entry.writeOutline(MOVEMENTS, { revision: REVISION })
 
     await Promise.all([
-      entry.writeCompact({ end: 4, start: 1 }, PARAGRAPHS),
-      entry.writeCompact({ end: 9, start: 5 }, PARAGRAPHS),
+      entry.writeCompact({ end: 4, start: 1 }, PARAGRAPHS, REVISION),
+      entry.writeCompact({ end: 9, start: 5 }, PARAGRAPHS, REVISION),
     ])
 
     expect(await entry.read()).toEqual({
@@ -89,6 +92,7 @@ describe("createPageCache", () => {
       explore: {},
       movements: MOVEMENTS,
       related: null,
+      revision: REVISION,
     })
   })
 
@@ -97,10 +101,10 @@ describe("createPageCache", () => {
     const lock = createInProcessLock()
     const first = createPageCache(area, 2, lock).entry(KEY)
     const second = createPageCache(area, 2, lock).entry(KEY)
-    await first.writeOutline(MOVEMENTS)
+    await first.writeOutline(MOVEMENTS, { revision: REVISION })
     await Promise.all([
-      first.writeCompact({ end: 4, start: 1 }, PARAGRAPHS),
-      second.writeCompact({ end: 9, start: 5 }, PARAGRAPHS),
+      first.writeCompact({ end: 4, start: 1 }, PARAGRAPHS, REVISION),
+      second.writeCompact({ end: 9, start: 5 }, PARAGRAPHS, REVISION),
     ])
     const cached = await second.read()
     expect(cached?.compact).toEqual({ "1..4": PARAGRAPHS, "5..9": PARAGRAPHS })
@@ -123,8 +127,8 @@ describe("createPageCache", () => {
       },
       1
     )
-    await cache.entry(page("a")).writeOutline(MOVEMENTS)
-    await cache.entry(page("b")).writeOutline(MOVEMENTS)
+    await cache.entry(page("a")).writeOutline(MOVEMENTS, { revision: REVISION })
+    await cache.entry(page("b")).writeOutline(MOVEMENTS, { revision: REVISION })
     expect(await cache.entry(page("b")).read()).not.toBeNull()
     expect(await cache.entry(page("a")).read()).toBeNull()
   })
@@ -147,14 +151,14 @@ describe("createPageCache", () => {
       },
       1
     )
-    await cache.entry(page("a")).writeOutline(MOVEMENTS)
+    await cache.entry(page("a")).writeOutline(MOVEMENTS, { revision: REVISION })
     const oldRead = cache.entry(page("a")).read()
     await reading.promise
-    await cache.entry(page("b")).writeOutline(MOVEMENTS)
+    await cache.entry(page("b")).writeOutline(MOVEMENTS, { revision: REVISION })
     resume.resolve(null)
     await oldRead
     // This write takes its turn after the delayed recency update.
-    await cache.entry(page("b")).writeCompact({ end: 4, start: 1 }, PARAGRAPHS)
+    await cache.entry(page("b")).writeCompact({ end: 4, start: 1 }, PARAGRAPHS, REVISION)
     const cached = await cache.entry(page("b")).read()
     expect(cached?.compact).toEqual({ "1..4": PARAGRAPHS })
   })
@@ -162,7 +166,7 @@ describe("createPageCache", () => {
   test("sign-out removes every cache record, including previously unindexed pages", async () => {
     const area = createMemoryArea()
     const cache = createPageCache(area)
-    await cache.entry(KEY).writeOutline(MOVEMENTS)
+    await cache.entry(KEY).writeOutline(MOVEMENTS, { revision: REVISION })
     await area.set(pageStorageKey(page("orphan")), "unindexed")
     await area.set("settings", "keep")
     await cache.clear(() => Promise.resolve(area.keys()))
@@ -176,24 +180,27 @@ describe("createPageCache", () => {
     const panel = createPageCache(area, 2, lock, () => Promise.resolve(accountId))
     const worker = createPageCache(area, 2, lock)
     const entry = panel.entry(KEY)
-    await entry.writeOutline(MOVEMENTS)
+    await entry.writeOutline(MOVEMENTS, { revision: REVISION })
     accountId = null
     await worker.clear(() => Promise.resolve(area.keys()))
-    await entry.writeOutline(MOVEMENTS)
+    await entry.writeOutline(MOVEMENTS, { revision: REVISION })
     expect(area.keys()).toEqual([])
   })
 
   test("explore results are added to the cached page, a bullet without a link included", async () => {
     const entry = createPageCache(createMemoryArea()).entry(KEY)
-    await entry.writeExplore("1/0.0", [{ link: undefined, text: "Not cached yet." }])
+    await entry.writeExplore("1/0.0", [{ link: undefined, text: "Not cached yet." }], REVISION)
     expect(await entry.read()).toBeNull()
 
-    await entry.writeOutline(MOVEMENTS)
+    await entry.writeOutline(MOVEMENTS, { revision: REVISION })
     const bullets = [
       { link: { title: "A", url: "https://example.org/a" }, text: "Linked." },
       { link: undefined, text: "From the page alone." },
     ]
-    await Promise.all([entry.writeExplore("1/0.0", bullets), entry.writeExplore("1/0.1", bullets)])
+    await Promise.all([
+      entry.writeExplore("1/0.0", bullets, REVISION),
+      entry.writeExplore("1/0.1", bullets, REVISION),
+    ])
     const cached = await entry.read()
     expect(cached?.explore).toEqual({ "1/0.0": bullets, "1/0.1": bullets })
   })
@@ -206,24 +213,49 @@ describe("createPageCache", () => {
       explore: {},
       movements: MOVEMENTS,
       related: null,
+      revision: "",
     })
+  })
+
+  test("a result made for an outline written again since is not added to the new one", async () => {
+    const area = createMemoryArea()
+    // Panel A shows the cached outline; panel B regenerates the same page meanwhile.
+    const first = createPageCache(area).entry(KEY)
+    await first.writeOutline(MOVEMENTS, { revision: "a" })
+    const shownToA = await first.read()
+    await createPageCache(area).entry(KEY).writeOutline(MOVEMENTS, { revision: "b" })
+    // A's late answers were made for its outline, whose sections and points B's may not share.
+    const bullets = [{ link: undefined, text: "From A." }]
+    await first.writeExplore("1/0.0", bullets, shownToA?.revision ?? "")
+    await first.writeCompact({ end: 4, start: 1 }, PARAGRAPHS, shownToA?.revision ?? "")
+    await first.writeRelated([{ gist: "", title: "A", url: "https://a.example/" }], "a")
+    expect(await first.read()).toMatchObject({
+      compact: {},
+      explore: {},
+      related: null,
+      revision: "b",
+    })
+    // B's own results are kept.
+    await first.writeExplore("1/0.0", bullets, "b")
+    const kept = await first.read()
+    expect(kept?.explore).toEqual({ "1/0.0": bullets })
   })
 
   test("a compact rendition for a page that is not cached is not stored", async () => {
     const area = createMemoryArea()
-    await createPageCache(area).entry(KEY).writeCompact({ end: 4, start: 1 }, PARAGRAPHS)
+    await createPageCache(area).entry(KEY).writeCompact({ end: 4, start: 1 }, PARAGRAPHS, REVISION)
     expect(area.keys()).toEqual([])
   })
 
   test("drops the least recently used page past the cap", async () => {
     const area = createMemoryArea()
     const cache = createPageCache(area, 2)
-    await cache.entry(page("a")).writeOutline(MOVEMENTS)
-    await cache.entry(page("b")).writeOutline(MOVEMENTS)
+    await cache.entry(page("a")).writeOutline(MOVEMENTS, { revision: REVISION })
+    await cache.entry(page("b")).writeOutline(MOVEMENTS, { revision: REVISION })
     // Reading a makes b the least recently used. The read's bookkeeping is not awaited by the
     // reader, and the next write queues behind it.
     expect(await cache.entry(page("a")).read()).not.toBeNull()
-    await cache.entry(page("c")).writeOutline(MOVEMENTS)
+    await cache.entry(page("c")).writeOutline(MOVEMENTS, { revision: REVISION })
 
     expect(await cache.entry(page("a")).read()).not.toBeNull()
     expect(await cache.entry(page("b")).read()).toBeNull()

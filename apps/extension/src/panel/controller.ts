@@ -8,6 +8,7 @@ import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import type { Model } from "@open-semantic-zoom/chatgpt/models"
 import { createSDK } from "@open-semantic-zoom/chatgpt/sdk"
 import type { SessionStatus } from "@open-semantic-zoom/chatgpt/session"
+import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
 import { DEFAULT_WINDOW_PLAN } from "@open-semantic-zoom/outline/windows"
 
 import { createExtensionSession, extensionFetch, webLock } from "../auth/extension-session"
@@ -336,6 +337,8 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   let handledClickAt = 0
   let windowId: number | null = null
   const trails = trailStorage(sessionArea, webLock, readAccountId)
+  // The pages found beside a page whose session has ended, for the next session of that page.
+  let foundBeside: { readonly key: string; readonly pages: readonly RelatedPage[] } | null = null
   // The tab whose saved trail is in the store. Until it has been read, nothing is saved over it.
   let trailOf: number | null = null
 
@@ -345,6 +348,12 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   }
 
   const endSession = (): void => {
+    // Pages found beside the page on screen outlive its session, for the next one of that page.
+    const found = pageSession?.relatedFound() ?? null
+    const { page } = store.getState()
+    if (found !== null && page.state === "extracted") {
+      foundBeside = { key: `${page.fingerprint} ${pageURL(page.url)}`, pages: found }
+    }
     pageSession?.end()
     pageSession = null
     entryFor = null
@@ -463,6 +472,15 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   // Starts the outline work for the extracted page under the current model: shows the cached
   // outline, or runs a new one when asked to. `fresh` looks past the cached outline, which is
   // only replaced once the new run has finished.
+  // Pages a session of this same page found before this one, kept so they are not searched for
+  // again. Taken once.
+  const takeFoundBeside = (page: { readonly fingerprint: string; readonly url: string }) => {
+    const pages =
+      foundBeside?.key === `${page.fingerprint} ${pageURL(page.url)}` ? foundBeside.pages : []
+    foundBeside = null
+    return pages
+  }
+
   const openSession = async (fresh: boolean): Promise<void> => {
     endSession()
     generation += 1
@@ -558,14 +576,17 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       afterSignIn = null
     }
     levelKey = `${model} ${page.fingerprint} ${pageURL(page.url)}`
+    const beside = takeFoundBeside(page)
     if (cached !== null) {
       wantsRun = false
       marks.mark("osz:cache-hit")
       store.setState({ cache: "hit" })
       created.showCached(cached)
+      created.adoptRelated(beside)
       restoreExpanded(levelKey)
       return
     }
+    created.adoptRelated(beside)
     marks.mark("osz:cache-miss")
     store.setState({ cache: "miss" })
     refreshStaleModels()
@@ -679,7 +700,10 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     if (pageURL(extraction.url) !== pageURL(shown.url)) {
       arrive(extraction.url, pageTitle(extraction.title))
       store.setState({ page: { ...shown, url: extraction.url } })
-      pageSession?.rekey(entryFor?.(extraction.url) ?? null)
+      pageSession?.rekey(entryFor?.(extraction.url) ?? null, {
+        title: extraction.title,
+        url: pageURL(extraction.url),
+      })
     }
     syncScroll()
     return true
@@ -810,6 +834,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       const { currentURL, tabId } = store.getState()
       const node = currentNode(store.getState())
       trailOf = null
+      foundBeside = null
       store.setState({
         account,
         models: [],
@@ -1127,15 +1152,14 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
 
   // Carries on after a completed sign-in. A different account, or one that gained the permission,
   // already reopened the page through `applyAccount`. The same account signing in again changes
-  // nothing the panel can see, so what the refused sign-in broke is taken up here: the page is
-  // offered for outlining again, or outlined if a toolbar click had asked for that, and compact
-  // renditions that failed the same way are requested again.
+  // nothing the panel can see, so an outline the refused sign-in broke is offered again, or run if
+  // this panel's own click asked for it. Points and explore results that failed the same way wait
+  // for their Retry: the sign-in may have been made in another window, and a request is only ever
+  // made for a click on the page it is for.
   const resumeAfterSignIn = async (): Promise<void> => {
     await recheckAccount()
     if (signInFailureShown()) {
       await openSession(false)
-    } else {
-      pageSession?.retryAfterSignIn()
     }
   }
 

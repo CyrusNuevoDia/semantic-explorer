@@ -14,6 +14,12 @@ import type { TokenSet } from "./token-endpoint.ts"
 
 const LOCK_NAME = "open-semantic-zoom.chatgpt.credentials"
 
+/**
+ * The lock the session changes stored credentials under. A task queued on it after `signOut` has
+ * been called runs once the credentials are gone, without waiting for the revocation.
+ */
+export const CREDENTIAL_LOCK = LOCK_NAME
+
 // An access token this close to expiry is refreshed before it is handed out, so that a request
 // started with it does not expire on the way.
 const REFRESH_MARGIN_MS = 60_000

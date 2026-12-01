@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 
 import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
 
+import { PROTOCOL_VERSION } from "../messages"
 import type { ContentRequest, ExtractResponse } from "../messages"
 import { createPanelStore } from "./store"
 import type { PanelStore } from "./store"
@@ -114,7 +115,7 @@ const fakeChrome = {
     },
     sendMessage: (id: number, message: ContentRequest) => {
       if (message.type === "content/ping") {
-        return Promise.resolve({ installId: "test" })
+        return Promise.resolve({ installId: "test", protocol: PROTOCOL_VERSION })
       }
       if (message.type === "content/extract") {
         reads += 1
@@ -709,13 +710,42 @@ test("only zooming out asks for the pages beside this one; a load, a cache hit a
   await Bun.sleep(20)
   expect(modelSignals.length).toBe(before + 1)
 
-  // Writing the outline again forgets the pages and asks for none.
+  // Writing the outline again keeps the pages found beside the page, and searches for none.
   answer = outlined
   actions.regenerate()
   await settled(() => modelSignals.length === before + 2)
   await settled(() => status() === "ready")
   await Bun.sleep(20)
-  expect(store.getState().related.status).toBe("idle")
+  expect(store.getState().related.status).toBe("ready")
+  expect(store.getState().pageCollapsed).toBe(false)
+  expect(modelSignals.length).toBe(before + 2)
+})
+
+test("pages found beside a page before its first outline are kept with that outline, not searched again", async () => {
+  await signedIn()
+  answer = () => responding("- A neighbour. [Next](https://example.org/beside)\n")
+  const { actions, status, store } = await open(131, "")
+  await settled(() => status() === "idle")
+  const before = modelSignals.length
+  actions.zoomOut()
+  await settled(() => store.getState().related.status === "ready")
+  actions.zoomIn()
+  expect(modelSignals.length).toBe(before + 1)
+
+  answer = outlined
+  actions.outline()
+  await settled(() => status() === "ready")
+  expect(store.getState().related.status).toBe("ready")
+  await Bun.sleep(20)
+
+  // Away and back: the page comes from the cache with its neighbours, and zooming out is free.
+  navigate(131, "https://example.org/beside", 132)
+  await settled(() => store.getState().currentURL === "https://example.org/beside")
+  navigate(131, "https://example.com/131", 131)
+  await settled(() => store.getState().cache === "hit")
+  actions.zoomOut()
+  await Bun.sleep(20)
+  expect(store.getState().related.status).toBe("ready")
   expect(modelSignals.length).toBe(before + 2)
 })
 
@@ -998,4 +1028,28 @@ test("another account signing in over the first one does not see the first one's
   await settled(() => again.store.getState().account.state === "signed-in")
   await Bun.sleep(20)
   expect(trailOf(again.store)).not.toContain("https://example.org/a-only")
+})
+
+test("a sign-in finished in another window leaves points that failed for want of one to their Retry", async () => {
+  await signedIn()
+  answer = outlined
+  const { actions, status, store } = await open(121, "")
+  await settled(() => status() === "idle")
+  await click(121)
+  await settled(() => status() === "ready")
+  answer = () => Response.json({ detail: "Could not validate credentials" }, { status: 401 })
+  actions.toggle(1)
+  await settled(() => store.getState().compact.get(1)?.status === "error")
+  expect(store.getState().compact.get(1)?.error?.kind).toBe("signed-out")
+  actions.toggle(1)
+  const before = modelSignals.length
+
+  // Another window signs in again as the same account.
+  answer = outlined
+  await area.set({ "signIn.status": JSON.stringify({ phase: "pending" }) })
+  await signedIn()
+  await settled(() => store.getState().signIn.phase === "pending")
+  await Bun.sleep(30)
+  expect(modelSignals.length).toBe(before)
+  expect(store.getState().compact.get(1)?.status).toBe("error")
 })

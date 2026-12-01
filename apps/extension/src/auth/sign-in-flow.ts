@@ -2,6 +2,7 @@ import type { CredentialStore, StorageArea } from "@open-semantic-zoom/chatgpt/c
 import { failure, signInFailure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import type { Fetch, Lock } from "@open-semantic-zoom/chatgpt/platform"
+import { CREDENTIAL_LOCK } from "@open-semantic-zoom/chatgpt/session"
 import type { Session } from "@open-semantic-zoom/chatgpt/session"
 import {
   beginSignIn,
@@ -232,6 +233,10 @@ export const createSignInFlow = (deps: SignInDeps) => {
     // that clear on the credential lock, so the two cannot change places.
     const leaving = await deps.lock(LOCK_NAME, async () => {
       const revocation = Promise.allSettled([deps.session.signOut()])
+      // The session asked for the credential lock first, so this runs once the credentials are
+      // gone (a refresh holding the lock finishes before either). Only then is the account's data
+      // cleared: until then another panel still reads the account and could write it back.
+      await deps.lock(CREDENTIAL_LOCK, () => Promise.resolve())
       // Removing a stale tab or quota-limited cache must never prevent credential removal.
       const [attempt] = await Promise.allSettled([discardAttempt()])
       const [cache] = await Promise.allSettled([deps.clearAccountData()])

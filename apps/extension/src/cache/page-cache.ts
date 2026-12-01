@@ -31,6 +31,12 @@ export type CachedPage = {
   readonly explore: { readonly [path: string]: readonly ExploreBullet[] }
   /** The pages beside this one, once a request for them completed; null until then. */
   readonly related: readonly RelatedPage[] | null
+  /**
+   * Which writing of the outline this is. Points, explore results and related pages are added to
+   * it only for the revision they were made for: an outline written again since, by another
+   * panel's regenerate, has other sections and points at the same places.
+   */
+  readonly revision: string
 }
 
 /** What may be cached with a finished outline, from work that finished before it. */
@@ -43,14 +49,20 @@ export type PageCacheEntry = {
   /** Stores a finished outline, replacing whatever was cached for the page. */
   readonly writeOutline: (movements: readonly Movement[], extras?: OutlineExtras) => Promise<void>
   /** Adds one movement's compact rendition to the cached page, if the page is still cached. */
+  /** Adds them only while the cached page is still at `revision`; likewise the two below. */
   readonly writeCompact: (
     range: BlockRange,
-    paragraphs: readonly CompactParagraph[]
+    paragraphs: readonly CompactParagraph[],
+    revision: string
   ) => Promise<void>
   /** Adds one node's complete explore result to the cached page, if the page is still cached. */
-  readonly writeExplore: (path: string, bullets: readonly ExploreBullet[]) => Promise<void>
+  readonly writeExplore: (
+    path: string,
+    bullets: readonly ExploreBullet[],
+    revision: string
+  ) => Promise<void>
   /** Adds the pages beside this one to the cached page, if the page is still cached. */
-  readonly writeRelated: (pages: readonly RelatedPage[]) => Promise<void>
+  readonly writeRelated: (pages: readonly RelatedPage[], revision: string) => Promise<void>
 }
 
 /** The cache of finished outlines. */
@@ -82,6 +94,8 @@ const cachedPageSchema = z.object({
     .array(z.object({ gist: z.string(), title: z.string(), url: z.string() }))
     .nullable()
     .default(null),
+  // Pages cached before revisions existed share the empty one.
+  revision: z.string().default(""),
   movements: z
     .array(
       z.object({
@@ -180,31 +194,34 @@ export const createPageCache = (
           }
           return page
         },
-        writeCompact: (range, paragraphs) =>
+        writeCompact: (range, paragraphs, revision) =>
           inTurn(async () => {
             const page = await record.read()
-            if (page !== null) {
+            if (page?.revision === revision) {
               await record.write({
                 ...page,
                 compact: { ...page.compact, [formatRange(range)]: paragraphs },
               })
             }
           }),
-        writeExplore: (path, bullets) =>
+        writeExplore: (path, bullets, revision) =>
           inTurn(async () => {
             const page = await record.read()
-            if (page !== null) {
+            if (page?.revision === revision) {
               await record.write({ ...page, explore: { ...page.explore, [path]: bullets } })
             }
           }),
-        writeRelated: (pages) =>
+        writeRelated: (pages, revision) =>
           inTurn(async () => {
             const page = await record.read()
-            if (page !== null) {
+            if (page?.revision === revision) {
               await record.write({ ...page, related: pages })
             }
           }),
-        writeOutline: (movements, { compact = {}, explore = {}, related = null } = {}) =>
+        writeOutline: (
+          movements,
+          { compact = {}, explore = {}, related = null, revision = crypto.randomUUID() } = {}
+        ) =>
           inTurn(async () => {
             const { recent, evicted } = touchRecent((await index.read()) ?? [], record.key, cap)
             await Promise.all(evicted.map((old) => area.remove(old)))
@@ -212,7 +229,7 @@ export const createPageCache = (
             // payload. An interrupted write then leaves at most an indexed miss.
             await index.write(recent)
             if (recent.includes(record.key)) {
-              await record.write({ compact, explore, movements, related })
+              await record.write({ compact, explore, movements, related, revision })
             }
           }),
       }
