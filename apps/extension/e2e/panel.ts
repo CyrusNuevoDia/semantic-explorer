@@ -20,6 +20,7 @@ export type PanelStatus =
   | "signed-out"
   | "idle"
   | "extracting"
+  | "waiting"
   | "outlining"
   | "ready"
   | "empty"
@@ -347,7 +348,10 @@ export type PageNode = {
   /** The page's URL without its fragment, as the cache keys it. */
   readonly url: string
   readonly current: boolean
-  /** What its dot does: `zoom-out-page`/`zoom-in-page` on the current page, else `open-page`. */
+  /**
+   * What its dot does: `zoom-out-page`/`zoom-in-page` on the current page, `outline` on a current
+   * page with no outline yet, else `open-page`.
+   */
   readonly action: string
 }
 
@@ -356,7 +360,8 @@ export const readPageNodes = (panel: Page): Promise<PageNode[]> =>
   panel.locator('li[data-osz-row="page"]').evaluateAll((nodes) =>
     nodes.map((node) => ({
       action:
-        node.querySelector<HTMLElement>("[data-osz-action$='-page']")?.dataset.oszAction ?? "",
+        node.querySelector<HTMLElement>("[data-osz-action$='-page'], [data-osz-action='outline']")
+          ?.dataset.oszAction ?? "",
       current: node.dataset.oszCurrent === "true",
       url: node.dataset.oszUrl ?? "",
     }))
@@ -447,7 +452,8 @@ export const signInLive = async (browser: ExtensionBrowser): Promise<boolean> =>
 }
 
 /**
- * Opens the panel's settings, which fold away under the top bar's settings button. A panel
+ * Opens the panel's settings screen from the top bar's settings button. Closed, the screen's
+ * controls can still be operated by a script; this is for tests that look at them. A panel
  * without that button (an older build) shows its settings all the time.
  */
 export const openSettings = async (panel: Page): Promise<void> => {

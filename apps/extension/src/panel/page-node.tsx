@@ -4,11 +4,15 @@ import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 
+import { COPY_LINE, CopyButton, CopySpace } from "./copy"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { pageTitle } from "./page-title"
 import { useActions, usePanel } from "./panel-context"
+import { panelStatus } from "./status"
 import { currentNode } from "./store"
+import type { PanelState } from "./store"
+import { PAGE, trailId } from "./tree-ids"
 import {
   ClosedDot,
   Dot,
@@ -24,19 +28,11 @@ import {
 } from "./tree-row"
 import type { TreeItemProps } from "./tree-row"
 
-/** The tree id of the current page's node, the root of everything drawn from the page. */
-export const PAGE = "page"
-
-const TRAIL = "trail:"
-
-/** The tree id of the trail's page at `url`, other than the current one. */
-export const trailId = (url: string): string => `${TRAIL}${url}`
-
-/** Whether `id` is a page of the trail other than the current one. */
-export const isTrail = (id: string): boolean => id.startsWith(TRAIL)
-
-/** The URL of a trail page's id. */
-export const trailURL = (id: string): string => id.slice(TRAIL.length)
+/**
+ * Whether the current page can be read but has no outline yet. Its node is then closed, like any
+ * page of the trail, and going into it outlines it.
+ */
+export const isUnoutlined = (state: PanelState): boolean => panelStatus(state).status === "idle"
 
 // A URL's host, without "www.", as a page's note ends with it where a section's shows its range.
 const hostOf = (url: string): string =>
@@ -49,11 +45,14 @@ const hostOf = (url: string): string =>
 const PageLine = ({
   dot,
   gist,
+  id,
   item,
   onClick,
   title,
   url,
 }: {
+  /** The page's tree id, which is what its copy button copies. */
+  readonly id: string
   readonly dot: ReactNode
   readonly title: string
   readonly gist: string | null
@@ -65,7 +64,7 @@ const PageLine = ({
   const host = hostOf(url)
 
   return (
-    <div className={LINE}>
+    <div className={`${LINE} ${COPY_LINE}`}>
       {dot}
       {/* The title is the focus stop; its hit area and focus ring take in the note under it. */}
       <div className={`relative min-w-0 flex-1 ${FOCUS_WITHIN}`}>
@@ -76,6 +75,7 @@ const PageLine = ({
           onClick={onClick}
           type="button"
         >
+          <CopySpace />
           {pageTitle(title)}
         </button>
         {host === "" && gist === null ? null : (
@@ -84,6 +84,7 @@ const PageLine = ({
           </p>
         )}
       </div>
+      <CopyButton id={id} />
     </div>
   )
 }
@@ -91,7 +92,8 @@ const PageLine = ({
 /**
  * The tab's current page as a node of the trail, like any other: a dot and its title, with the
  * sections indented under it. Closing it zooms out: the pages beside this one are looked for on the
- * web and join the trail after it (`RelatedStatus` says how that stands).
+ * web and join the trail after it (`RelatedStatus` says how that stands). Before it is outlined it
+ * is a closed node, and going into it, by its dot, its title or the keyboard, outlines it.
  */
 export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   const node = usePanel(currentNode)
@@ -99,9 +101,17 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   const fallback = usePanel((state) => (state.page.state === "extracted" ? state.page.title : ""))
   const collapsed = usePanel((state) => state.pageCollapsed)
   const first = usePanel((state) => state.outline.rows.get(state.outline.keys[0] ?? 0))
-  const { scrollTo, zoomIn, zoomOut } = useActions()
+  const unoutlined = usePanel(isUnoutlined)
+  const { outline, scrollTo, zoomIn, zoomOut } = useActions()
   const { focus, props } = useTreeItem(PAGE)
+  const open = !(collapsed || unoutlined)
   const handleOpenChange = (): void => (collapsed ? zoomIn() : zoomOut())
+  // The node opens with the outline, even when the reader zoomed out of it before.
+  const handleOutline = (): void => {
+    focus()
+    zoomIn()
+    outline()
+  }
   // The title of the page the reader is on takes them to the top of it.
   const handleClick = (): void => {
     if (first !== undefined) {
@@ -112,21 +122,26 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   return (
     <Collapsible
       onOpenChange={handleOpenChange}
-      open={!collapsed}
+      open={open}
       render={<li data-osz-current="true" data-osz-row="page" data-osz-url={url} role="none" />}
     >
       <PageLine
         dot={
-          <Dot
-            action={collapsed ? "zoom-in-page" : "zoom-out-page"}
-            focus={focus}
-            label={collapsed ? "Expand" : "Collapse"}
-            open={!collapsed}
-          />
+          unoutlined ? (
+            <ClosedDot action="outline" label="Expand" onClick={handleOutline} />
+          ) : (
+            <Dot
+              action={collapsed ? "zoom-in-page" : "zoom-out-page"}
+              focus={focus}
+              label={collapsed ? "Expand" : "Collapse"}
+              open={open}
+            />
+          )
         }
         gist={node?.gist ?? null}
-        item={props === null ? null : { ...props, "aria-expanded": !collapsed }}
-        onClick={handleClick}
+        id={PAGE}
+        item={props === null ? null : { ...props, "aria-expanded": open }}
+        onClick={unoutlined ? handleOutline : handleClick}
         title={node?.title ?? fallback}
         url={url}
       />
@@ -156,6 +171,7 @@ const TrailRowView = ({ url }: { readonly url: string }) => {
       <PageLine
         dot={<ClosedDot action="open-page" label="Expand" onClick={handleOpen} />}
         gist={node.gist}
+        id={trailId(url)}
         item={props === null ? null : { ...props, "aria-expanded": false }}
         onClick={handleOpen}
         title={node.title}
@@ -171,7 +187,8 @@ export const TrailRow = memo(TrailRowView)
 /**
  * How the search for the pages beside the current one stands, right after its node, where they
  * will appear: lines holding their place and what is happening, or why it failed. Finding them
- * takes ten seconds or more, so the search says so from the click, and can be stopped until it ends.
+ * takes ten seconds or more, so the search says so from the click, and can be stopped, until the
+ * first page arrives; from then on the pages arriving are the news, and nothing else is shown.
  */
 export const RelatedStatus = () => {
   const status = usePanel((state) => state.related.status)
@@ -181,19 +198,16 @@ export const RelatedStatus = () => {
   if (status === "idle") {
     return null
   }
-  const running = status === "searching" || status === "streaming"
 
   return (
     <li role="none">
       <ul className="flex flex-col gap-1.5" data-osz-related-status={status} role="none">
-        {running ? (
-          <PendingRow action={<StopButton action="stop-related" onClick={stopRelated} />}>
-            Finding related pages…
-          </PendingRow>
-        ) : null}
         {/* Until the first page arrives, lines hold the place the pages will take. */}
         {status === "searching" ? (
           <>
+            <PendingRow action={<StopButton action="stop-related" onClick={stopRelated} />}>
+              Finding related pages…
+            </PendingRow>
             <SkeletonRow widths={["w-1/2", "w-4/5"]} />
             <SkeletonRow widths={["w-2/5", "w-3/4"]} />
           </>

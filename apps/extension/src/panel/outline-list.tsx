@@ -8,20 +8,19 @@ import { createStore } from "zustand/vanilla"
 
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 
+import { CopyButton, CopySpace, CopyStatus, COPY_LINE, useCopyFocusedRow } from "./copy"
 import { childPath, pointPath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
-import { isTrail, PAGE, PageNode, RelatedStatus, TrailRow, trailId, trailURL } from "./page-node"
+import { isUnoutlined, PageNode, RelatedStatus, TrailRow } from "./page-node"
 import { useActions, usePanel, usePanelStore } from "./panel-context"
 import { Points, rangeLabel } from "./points"
 import type { PanelState } from "./store"
+import { isSection, isTrail, PAGE, trailId, trailURL } from "./tree-ids"
 import { Dot, FOCUS_WITHIN, FOLD, GIST, LINE, TreeContext, useTreeItem } from "./tree-row"
 import type { OutlineTree } from "./tree-row"
 
-// The tree's ids: the current page's node and the trail's other pages (see `page-node`), a
-// section's start
-// as a string, and a point's or an explore bullet's path, which always has a slash in it.
+// The tree's root, above the pages; the other ids are in `tree-ids`.
 const ROOT = "root"
-const isSection = (id: string): boolean => /^\d+$/u.test(id)
 
 // The pages at the top of the tree, in trail order, as URLs. The current page is among them,
 // first when the trail does not have it (a page that is not on the web).
@@ -135,7 +134,7 @@ const SectionView = ({ position, start }: SectionProps) => {
         />
       }
     >
-      <div className={LINE}>
+      <div className={`${LINE} ${COPY_LINE}`}>
         <Dot
           action={expanded ? "zoom-out" : "zoom-in"}
           focus={focus}
@@ -155,6 +154,7 @@ const SectionView = ({ position, start }: SectionProps) => {
             onClick={handleClick}
             type="button"
           >
+            <CopySpace />
             {heading}
           </button>
           {/* How much of the page the section stands for is drawn after the note from the
@@ -171,6 +171,7 @@ const SectionView = ({ position, start }: SectionProps) => {
             {gist}
           </p>
         </div>
+        <CopyButton id={String(start)} />
       </div>
       <CollapsibleContent className={FOLD}>
         <Points live={expanded} start={start} />
@@ -199,18 +200,32 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
   const expanded = usePanel((state) => state.expanded)
   const exploring = usePanel((state) => state.exploring)
   const pageCollapsed = usePanel((state) => state.pageCollapsed)
+  const unoutlined = usePanel(isUnoutlined)
   // The top level's URLs, the current page's among them; "" stands for a current page that is
   // not on the web.
   const pages = usePanel(useShallow(topLevel))
   const current = usePanel((state) => state.currentURL ?? "")
-  const { collapse, explore, openPage, toggle, zoomIn, zoomOut } = useActions()
+  const {
+    collapse,
+    explore,
+    openPage,
+    outline: outlinePage,
+    toggle,
+    zoomIn,
+    zoomOut,
+  } = useActions()
   const [focusedItem, setFocusedItem] = useState<string | null>(null)
   // The shape the tree was last built for.
   const built = useRef(structure)
-  // One array per change of the open sets: the tree rebuilds whenever it gets a new one.
+  // One array per change of the open sets: the tree rebuilds whenever it gets a new one. A page
+  // with no outline yet is closed, whatever `pageCollapsed` says, so Right goes into it.
   const expandedItems = useMemo(
-    () => [...(pageCollapsed ? [] : [PAGE]), ...Array.from(expanded, String), ...exploring],
-    [expanded, exploring, pageCollapsed]
+    () => [
+      ...(pageCollapsed || unoutlined ? [] : [PAGE]),
+      ...Array.from(expanded, String),
+      ...exploring,
+    ],
+    [expanded, exploring, pageCollapsed, unoutlined]
   )
 
   // The arrow keys open and close rows through the tree, which says what it wants open; the store
@@ -218,7 +233,14 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
   const reconcile = (wanted: readonly string[]): void => {
     const want = new Set(wanted)
     const state = store.getState()
-    if (want.has(PAGE) === state.pageCollapsed) {
+    // Going into a page with no outline outlines it. It is not open, so leaving it out of `want`
+    // is not a zoom out.
+    if (isUnoutlined(state)) {
+      if (want.has(PAGE)) {
+        zoomIn()
+        outlinePage()
+      }
+    } else if (want.has(PAGE) === state.pageCollapsed) {
       if (state.pageCollapsed) {
         zoomIn()
       } else {
@@ -265,6 +287,8 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
     state: { expandedItems, focusedItem },
   })
 
+  useCopyFocusedRow(tree)
+
   const outline = useMemo<OutlineTree>(
     () => ({ changes: createStore(() => ({ revision: 0 })), tree }),
     [tree]
@@ -306,6 +330,7 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
           )
         )}
       </ol>
+      <CopyStatus />
     </TreeContext>
   )
 }
