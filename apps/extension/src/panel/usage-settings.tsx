@@ -70,25 +70,25 @@ export const UsageSettings = () => {
           </div>
           <div
             aria-hidden="true"
-            className="bg-muted dark:bg-foreground/[0.08] mt-3 flex h-2 w-full gap-0.5 overflow-hidden rounded-full"
+            className="bg-muted dark:bg-foreground/[0.08] mt-3 flex h-2 w-full overflow-hidden rounded-full"
           >
             {breakdown.uncachedInputTokens > 0 ? (
               <div
-                className={`h-full min-w-1.5 rounded-full transition-[width] duration-300 ease-out ${TONE.input}`}
+                className={`h-full min-w-1.5 transition-[width] duration-300 ease-out ${TONE.input}`}
                 style={{ width: `${breakdown.uncachedShare}%` }}
                 title={`Uncached input: ${breakdown.uncachedInputTokens.toLocaleString("en-US")}`}
               />
             ) : null}
             {breakdown.cachedInputTokens > 0 ? (
               <div
-                className={`h-full min-w-1.5 rounded-full transition-[width] duration-300 ease-out ${TONE.cached}`}
+                className={`h-full min-w-1.5 transition-[width] duration-300 ease-out ${TONE.cached}`}
                 style={{ width: `${breakdown.cachedShare}%` }}
                 title={`Cached input: ${breakdown.cachedInputTokens.toLocaleString("en-US")}`}
               />
             ) : null}
             {breakdown.outputTokens > 0 ? (
               <div
-                className={`h-full min-w-1.5 rounded-full transition-[width] duration-300 ease-out ${TONE.output}`}
+                className={`h-full min-w-1.5 transition-[width] duration-300 ease-out ${TONE.output}`}
                 style={{ width: `${breakdown.outputShare}%` }}
                 title={`Output: ${breakdown.outputTokens.toLocaleString("en-US")}`}
               />
