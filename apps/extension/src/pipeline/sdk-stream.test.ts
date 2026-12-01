@@ -207,6 +207,30 @@ describe("createSDKStream", () => {
     expect(sentAt).toEqual([0])
   })
 
+  test("a request stopped while its token is still on the way ends at once and sends nothing", async () => {
+    const service = createFakeFetch(() => sse(COMPLETED))
+    const stalled = Promise.withResolvers<{ readonly ok: true; readonly value: string }>()
+    const session = createSession({
+      fetch: service.fetch,
+      lock: createInProcessLock(),
+      now: () => NOW_MS,
+      store: createMemoryCredentialStore(),
+    })
+    const stream = createSDKStream(
+      { fetch: service.fetch, session: { ...session, accessToken: () => stalled.promise } },
+      { effort: null, model: "model-a", serviceTier: null }
+    )
+    const controller = new AbortController()
+    const events = Array.fromAsync(stream(BLOCK_REQUEST, controller.signal, () => null))
+    await Bun.sleep(5)
+    controller.abort()
+    expect(await events).toMatchObject([{ error: { kind: "cancelled" }, type: "error" }])
+    // The refresh finishing later does not send the request after all.
+    stalled.resolve({ ok: true, value: "late-token" })
+    await Bun.sleep(5)
+    expect(service.requests).toEqual([])
+  })
+
   test("an aborted request ends as cancelled", async () => {
     const { read } = await start(() => sse(COMPLETED))
     expect(await read(AbortSignal.abort())).toMatchObject([

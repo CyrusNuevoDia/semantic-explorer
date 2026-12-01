@@ -35,6 +35,28 @@ const contentOf = (request: ModelRequest): string | ResponseInputMessageContentL
 
 const WEB_SEARCH_CALL = "response.web_search_call."
 
+// The session as one request sees it: its wait for a token ends when the request is aborted. A
+// refresh it started goes on for whoever else is waiting; only this request stops waiting, so a
+// stalled refresh cannot keep a request, and the slot it holds, alive after it was stopped.
+const abortableSession = (session: Session, signal: AbortSignal): Session => ({
+  ...session,
+  accessToken: () => {
+    const { promise, resolve } =
+      Promise.withResolvers<Awaited<ReturnType<Session["accessToken"]>>>()
+    const stop = (): void => resolve({ error: failure("cancelled"), ok: false })
+    if (signal.aborted) {
+      stop()
+    } else {
+      signal.addEventListener("abort", stop, { once: true })
+      void session
+        .accessToken()
+        .then(resolve)
+        .catch(() => stop())
+    }
+    return promise
+  },
+})
+
 /**
  * The extension's model stream: one streamed `responses` call through the OpenAI SDK per request,
  * reduced to the text deltas and the one event that ends it. Nothing is thrown; a failure of any
@@ -56,7 +78,7 @@ export const createSDKStream = (
           onSent()
           return deps.fetch(input, init)
         },
-        session: deps.session,
+        session: abortableSession(deps.session, signal),
       })
       const params = streamingParams({
         effort: choice.effort ?? undefined,

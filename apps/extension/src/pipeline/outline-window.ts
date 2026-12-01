@@ -63,7 +63,8 @@ export const outlineWindow = async (
         return unusable ? [] : events
       },
       push: (delta) => {
-        const lineStart = delta.lastIndexOf("\n") + 1
+        // A line ends at LF, CR or CRLF, as the parser reads it.
+        const lineStart = Math.max(delta.lastIndexOf("\n"), delta.lastIndexOf("\r")) + 1
         line = lineStart === 0 ? `${line}${delta}` : delta.slice(lineStart)
         return parser.push(delta)
       },
@@ -79,7 +80,11 @@ export const outlineWindow = async (
   // The stream was cut off, so the parser is aborted and not ended: a last line that was still
   // arriving as a heading is dropped instead of being read as a whole one.
   // That holds for a run the reader stopped as well; a session that has ended ignores it.
-  const kept = parser.movements().length > 0 ? parser.abort() : []
+  // Before any movement, aborting would close the window as a fallback row: it is aborted all the
+  // same, and nothing of it is kept.
+  const hadMovements = parser.movements().length > 0
+  const closing = parser.abort()
+  const kept = hadMovements ? closing : []
   if (parser.repairs().includes("fallback")) {
     return { error: end.error, kept: [], ok: false }
   }

@@ -42,13 +42,12 @@ export const compactMovement = async (
   )
   const end = await parsedCall(deps, request, parser, observer)
   if (!end.ok) {
-    if (end.error.kind !== "cancelled") {
-      // The stream was cut off. Aborting keeps what was typed of the last paragraph and drops a
-      // line that had not got past its range, so what stays on screen is whole paragraphs.
-      const closing = parser.abort()
-      if (closing.length > 0) {
-        observer.events(closing, deps.now())
-      }
+    // The stream was cut off. Aborting keeps what was typed of the last paragraph and drops a
+    // line that had not got past its range, so what stays on screen is whole paragraphs. A
+    // cancelled call's parser is aborted too, but nobody is shown its last words.
+    const closing = parser.abort()
+    if (end.error.kind !== "cancelled" && closing.length > 0) {
+      observer.events(closing, deps.now())
     }
     return end
   }
