@@ -90,7 +90,7 @@ export const useTreeItem = (id: string): TreeItem => {
  * its children. Shown while Base UI marks the collapsible root `data-open`.
  */
 export const GUIDE =
-  "relative before:pointer-events-none before:absolute before:top-[calc(0.7em+0.6875rem)] before:bottom-0 before:left-[calc(var(--spacing)*3-0.5px)] before:w-px before:bg-border before:opacity-0 before:transition-opacity before:duration-150 before:ease-out data-open:before:opacity-100 data-open:before:duration-200 dark:before:bg-foreground/15 motion-reduce:before:transition-none"
+  "relative before:pointer-events-none before:absolute before:top-[calc(0.7em+1.25rem)] before:bottom-0 before:left-[calc(var(--spacing)*3-0.5px)] before:w-px before:bg-border before:opacity-0 before:transition-opacity before:duration-150 before:ease-out data-open:before:opacity-100 data-open:before:duration-200 dark:before:bg-foreground/15 motion-reduce:before:transition-none"
 
 /**
  * A row's children: left offset aligning each child's 24 px dot/spinner hover target with the
