@@ -126,6 +126,16 @@ export const errorActions = (error: ChatGPTError): ErrorActions => ({
   usageURL: error.kind === "usage-limit" ? error.usageURL : null,
 })
 
+/**
+ * The controls for an error as the panel stands now. A sign-in error offers Retry instead of
+ * Sign in once the panel is signed in with plan usage allowed, since the sign-in may have
+ * happened in another window and nothing retries the failed work by itself.
+ */
+export const errorActionsNow = (error: ChatGPTError, canCallModels: boolean): ErrorActions => {
+  const offered = errorActions(error)
+  return canCallModels && offered.signIn ? { ...offered, retry: true, signIn: false } : offered
+}
+
 /** How one model call of a run ended, as far as the run's state cares. */
 export type CallEnded = { readonly ok: true } | { readonly ok: false; readonly error: ChatGPTError }
 

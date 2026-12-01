@@ -14,7 +14,7 @@ import { Spinner } from "@/components/ui/spinner"
 
 import { pageTitle } from "./page-title"
 import { useActions, usePanel } from "./panel-context"
-import { errorActions, errorCopy } from "./status"
+import { errorActionsNow, errorCopy } from "./status"
 import type { PanelStatus } from "./status"
 
 /** The user's rule for the controls that move things on: 44 px tall, with 16 px labels. */
@@ -93,7 +93,10 @@ export const ErrorNotice = ({
   readonly retryAction?: "retry" | "retry-compact" | "retry-explore" | "retry-related"
 }) => {
   const { signIn } = useActions()
-  const offered = errorActions(error)
+  const canCallModels = usePanel(
+    (state) => state.account.state === "signed-in" && state.account.canCallModels
+  )
+  const offered = errorActionsNow(error, canCallModels)
   const copy = errorCopy(error)
 
   return (

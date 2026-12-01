@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { errorFromDetails, failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 
-import { errorActions, errorCopy, panelStatus, runStateAfter } from "./status"
+import { errorActions, errorActionsNow, errorCopy, panelStatus, runStateAfter } from "./status"
 import type { CallEnded } from "./status"
 import type { PanelState } from "./store"
 
@@ -166,5 +166,19 @@ describe("runStateAfter", () => {
 
   test("a run that was only cancelled reports nothing", () => {
     expect(runStateAfter([ok, failed(failure("cancelled"))])).toBeNull()
+  })
+})
+
+describe("errorActionsNow", () => {
+  test("a sign-in error offers Retry once the panel can call models again", () => {
+    for (const kind of ["signed-out", "not-permitted"] as const) {
+      expect(errorActionsNow(failure(kind), true)).toEqual({
+        retry: true,
+        signIn: false,
+        usageURL: null,
+      })
+      expect(errorActionsNow(failure(kind), false)).toEqual(errorActions(failure(kind)))
+    }
+    expect(errorActionsNow(failure("network"), true)).toEqual(errorActions(failure("network")))
   })
 })
