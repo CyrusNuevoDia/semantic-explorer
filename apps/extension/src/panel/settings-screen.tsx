@@ -1,4 +1,4 @@
-import { ChevronLeftIcon } from "lucide-react"
+import { XIcon } from "lucide-react"
 import { useEffect, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -109,23 +109,21 @@ export const SettingsScreen = () => {
       id="settings"
       ref={screen}
     >
-      <header className="border-border/70 dark:bg-background/85 sticky top-0 z-10 border-b bg-[oklch(0.965_0_0/0.85)] backdrop-blur-md">
-        <div className="mx-auto flex min-h-12 max-w-xl items-center gap-1 px-4 py-1.5">
-          <Button
-            aria-label="Back"
-            className="hover:bg-foreground/[0.06] dark:hover:bg-muted/60 -ml-2 size-8 rounded-lg"
-            data-osz-action="settings-close"
-            onClick={toggleSettings}
-            ref={back}
-            size="icon"
-            variant="ghost"
-          >
-            <ChevronLeftIcon className="size-4.5 -translate-x-px" />
-          </Button>
-          <h1 className="text-[0.9375rem] font-semibold tracking-[-0.015em]" id="settings-title">
-            Settings
-          </h1>
-        </div>
+      <header className="border-border/70 dark:bg-background/85 sticky top-0 z-10 flex min-h-12 items-center justify-between gap-2 border-b bg-[oklch(0.965_0_0/0.85)] py-1 pr-3 pl-4 backdrop-blur-md">
+        <h1 className="text-[0.9375rem] font-semibold tracking-[-0.015em]" id="settings-title">
+          Settings
+        </h1>
+        <Button
+          aria-label="Close settings"
+          className="hover:bg-foreground/[0.06] dark:hover:bg-muted/60"
+          data-osz-action="settings-close"
+          onClick={toggleSettings}
+          ref={back}
+          size="icon-lg"
+          variant="ghost"
+        >
+          <XIcon className="size-4.5" />
+        </Button>
       </header>
       <div className="mx-auto grid max-w-xl grid-cols-1 gap-6 px-4 pt-5 pb-10">
         <Account />
