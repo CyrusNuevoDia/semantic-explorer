@@ -1,0 +1,41 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v6
+      - name: setup-mise
+        uses: jdx/mise-action@v3
+        with:
+          cache: true
+      - name: install-deps
+        run: bun install --frozen-lockfile
+      - name: build-package
+        run: just package
+      - name: publish-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" apps/extension/semantic-explorer.zip --clobber
+          else
+            gh release create "$TAG" apps/extension/semantic-explorer.zip \
+              --target "${GITHUB_SHA}" \
+              --title "Semantic Explorer ($TAG)" \
+              --generate-notes
+          fi

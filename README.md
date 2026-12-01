@@ -27,13 +27,21 @@ The side panel never duplicates the page's raw prose. Instead, it acts as a live
 
 ## Install
 
-The extension isn't on the Chrome Web Store. You build it from source and load it as an unpacked extension in Chrome 120 or later.
+The extension isn't on the Chrome Web Store. Download the latest prebuilt zip from GitHub Releases (or build it from source) and load it as an unpacked extension in Chrome 120 or later.
+
+### Download the latest release
+
+1. Download [semantic-explorer.zip](https://github.com/CyrusNuevoDia/semantic-explorer/releases/latest/download/semantic-explorer.zip) and unzip it into a folder (for example, `semantic-explorer`).
+2. In Chrome, open `chrome://extensions`.
+3. Turn on **Developer mode** in the top right.
+4. Click **Load unpacked** and select the unzipped folder.
+5. Pin **Semantic Explorer** from Chrome's **Extensions** menu so it stays on your toolbar.
 
 ### Set up with an AI agent
 
-If you use a coding agent, point it at this repository and ask it to set up the extension. The repository includes [AGENTS.md](AGENTS.md) with the exact build commands and Chrome load steps.
+If you use a coding agent, point it at this repository and ask it to set up the extension. The repository includes [AGENTS.md](AGENTS.md) with the commands to download and unzip the latest release (or build from source) and the Chrome load steps.
 
-### Set up manually
+### Build from source
 
 You need Chrome 120 or later and either [mise](https://mise.jdx.dev) (which installs the pinned versions of `bun`, `just`, and `node` from `mise.toml`) or [Bun](https://bun.sh) 1.4 or later.
 
@@ -62,12 +70,7 @@ To build the extension, follow these steps:
 
    If you don't have `just` installed, run `bun run build` instead.
 
-To load the extension in Chrome, follow these steps:
-
-1. In Chrome, open `chrome://extensions`.
-2. Turn on **Developer mode** in the top right.
-3. Click **Load unpacked** and select the `apps/extension/dist` directory.
-4. Pin **Semantic Explorer** from Chrome's **Extensions** menu so it stays on your toolbar.
+5. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `apps/extension/dist`.
 
 After you rebuild the extension, click the reload button for **Semantic Explorer** on `chrome://extensions`.
 
