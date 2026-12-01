@@ -64,7 +64,7 @@ const outlined = new Map<FixtureName, Outlined>()
 const live = await loadLiveCredentials()
 if (live === null) {
   console.log(
-    "scroll: skipping. No usable ChatGPT sign-in was found; run `just sign-in` to create one."
+    "scroll: skipping. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension to create one."
   )
 }
 

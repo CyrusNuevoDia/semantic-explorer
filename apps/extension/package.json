@@ -8,7 +8,6 @@
     "build": "vite build",
     "dev": "vite build --watch --mode development",
     "e2e": "bun test e2e",
-    "sign-in": "bun e2e/sign-in.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

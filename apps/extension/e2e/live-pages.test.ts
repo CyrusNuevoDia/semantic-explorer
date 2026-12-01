@@ -171,7 +171,7 @@ const OUTLINE_RULES = new Set([
 const credentials = process.env.OSZ_LIVE === "1" ? await loadLiveCredentials() : null
 if (process.env.OSZ_LIVE === "1" && credentials === null) {
   console.log(
-    "live-pages: skipping the panel tests. No usable ChatGPT sign-in was found; run `just sign-in` to create one."
+    "live-pages: skipping the panel tests. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension to create one."
   )
 }
 

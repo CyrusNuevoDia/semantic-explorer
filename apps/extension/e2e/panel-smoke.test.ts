@@ -175,7 +175,7 @@ describe("signed out", () => {
 const live = await loadLiveCredentials()
 if (live === null) {
   console.log(
-    "panel-smoke: skipping the live tests. No usable ChatGPT sign-in was found; run `just sign-in`."
+    "panel-smoke: skipping the live tests. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension."
   )
 }
 

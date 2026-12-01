@@ -115,7 +115,7 @@ export const createSignInFlow = (deps: SignInDeps) => {
             ? previous.returnTabId
             : (active?.id ?? null)
         const request = await beginSignIn(deps, {
-          appName: "Open Semantic Zoom",
+          appName: "Semantic Explorer",
           port: LOOPBACK_PORT,
           reconsent,
         })

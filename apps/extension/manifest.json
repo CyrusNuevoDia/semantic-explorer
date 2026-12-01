@@ -1,5 +1,5 @@
 {
-  "name": "Open Semantic Zoom",
+  "name": "Semantic Explorer",
   "description": "Outline any web page in the side panel, expand points with web search, and find related pages.",
   "version": "0.1.0",
   "manifest_version": 3,
@@ -11,7 +11,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Open Semantic Zoom",
+    "default_title": "Semantic Explorer",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

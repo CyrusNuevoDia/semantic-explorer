@@ -72,7 +72,7 @@ let exploredPath = ""
 const live = await loadLiveCredentials()
 if (live === null) {
   console.log(
-    "explore: skipping. No usable ChatGPT sign-in was found; run `just sign-in` to create one."
+    "explore: skipping. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension to create one."
   )
 }
 

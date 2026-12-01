@@ -13,7 +13,7 @@ import {
 } from "./credential-file.ts"
 import type { CredentialFile } from "./credential-file.ts"
 
-const APP_NAME = "Open Semantic Zoom"
+const APP_NAME = "Semantic Explorer"
 const DEFAULT_PORT = 1455
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
 const CALLBACK_PATH = "/auth/callback"

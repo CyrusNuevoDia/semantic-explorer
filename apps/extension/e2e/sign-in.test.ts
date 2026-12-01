@@ -150,7 +150,7 @@ describe("sign-in", () => {
       status: 200,
       text: "Sign-in finished. You can close this tab and return to the terminal.\n",
     })
-    expect(authorization?.searchParams.get("agent_name_hint")).toBe("Open Semantic Zoom")
+    expect(authorization?.searchParams.get("agent_name_hint")).toBe("Semantic Explorer")
     expect(authorization?.searchParams.get("redirect_uri")).toMatch(
       /^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/u
     )

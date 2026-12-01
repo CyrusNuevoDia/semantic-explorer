@@ -46,7 +46,7 @@ After you rebuild the extension, reload it on the `chrome://extensions` page.
 To sign in and outline your first page, follow these steps:
 
 1. Open the page that you want to outline.
-2. On the browser toolbar, click **Open Semantic Zoom**. If the button isn't on the toolbar, pin it from the browser's **Extensions** menu.
+2. On the browser toolbar, click **Semantic Explorer**. If the button isn't on the toolbar, pin it from the browser's **Extensions** menu.
 3. In the side panel that opens, click **Sign in with ChatGPT**.
 4. In the tab that opens, approve the request on OpenAI's sign-in page. The tab closes, the browser returns to the page that you were on, and the panel outlines it.
 
@@ -54,7 +54,7 @@ Plan usage through Sign in with ChatGPT is for eligible ChatGPT plans. For more 
 
 ## Use
 
-After you sign in, each click of **Open Semantic Zoom** outlines the page in the active tab. While the panel is open, it follows the active tab. A page that has a saved outline shows that outline immediately. Any other page appears as a collapsed page node, with the page's own description under its title if it has one, and expanding that node outlines the page.
+After you sign in, each click of **Semantic Explorer** outlines the page in the active tab. While the panel is open, it follows the active tab. A page that has a saved outline shows that outline immediately. Any other page appears as a collapsed page node, with the page's own description under its title if it has one, and expanding that node outlines the page.
 
 If the page is still loading its content when you click, for example behind a site's bot check or captcha, the panel waits for the content and outlines it once it appears. The panel waits up to 90 seconds for a check and up to 10 seconds for a page that is slow to render, and **Stop** ends the wait.
 
@@ -73,7 +73,7 @@ Content images on the page, such as charts and screenshots, go to the model with
 
 ### Copy as Markdown
 
-To copy a node and everything under it as Markdown, hover over its row and click the copy button at the end of the row, or select the row with the arrow keys and press Command+C (Ctrl+C on Windows and Linux). The copy includes every child that the panel has loaded, whether it is expanded or not, and sends no request. A page node starts with its title as a heading that links to the page, and its sections, points, and explore bullets follow as nested bullets.
+To copy a node and everything under it as Markdown, hover over its row and click the copy button at the end of the row, or select the row with the arrow keys and press Command+C (Ctrl+C on Windows and Linux). Copying a page or section expands any unloaded sections and points needed to cover the original article (without running web searches) and then copies the full subtree, including any web search bullets you already opened. A page node starts with its title as a heading that links to the page, and its sections, points, and explore bullets follow as nested bullets.
 
 ### Zoom out to related pages
 
@@ -93,7 +93,7 @@ To open the settings, click the **Settings** button at the top of the panel. The
 | **Font** and **Font size** | Set the panel's typeface, from a preset or any CSS font family that you enter under **Custom**, and its text size, from 14 to 28 pixels. |
 | **Sign out** | Removes the tokens from the browser, sends OpenAI a request to revoke the refresh token, and clears the saved outlines and the trail. |
 
-Changes to the model, effort, and speed apply to requests that start after the change. To write the current page's outline again with new settings, click **Regenerate** at the top of the panel.
+Changes to the model, effort, and speed apply to requests that start after the change.
 
 ## What the extension sends and stores
 
@@ -109,12 +109,12 @@ Model requests go to `api.openai.com` under your ChatGPT sign-in, and every requ
 
 | Request | Starts when you | Contains |
 | --- | --- | --- |
-| Outline and gists | Click **Open Semantic Zoom**, expand a page node that has no outline, click **Regenerate**, or **Try again**, or open a page from the trail | The page's extracted text, cut to 300 characters for each block (600 when a long page without headings gets each gist from its own request), and up to 6 content images for each part of the page |
+| Outline and gists | Click **Semantic Explorer**, expand a page node that has no outline, click **Try again**, or open a page from the trail | The page's extracted text, cut to 300 characters for each block (600 when a long page without headings gets each gist from its own request), and up to 6 content images for each part of the page |
 | Points | Expand a section | That section's text in full, with each code or table block cut to 400 characters, and up to 4 of its images |
 | Explore | Expand a point or a bullet under it | The page's title and URL, the section heading, the bullets above the one you expanded, the text behind it, and up to 12 links from that text; it uses OpenAI's web search tool and attaches no images |
 | Related pages | Collapse the page node | The page's title and URL, its section headings and gists (or its opening text if there's no outline yet), and links from the page; it uses OpenAI's web search tool and attaches no images |
 
-The only model requests that contain the page's URL or title are explore and related-pages requests. Opening the panel, hovering, scrolling, and restoring an outline from the cache send no model request. An outline that you asked for can start again without a further click in two cases: if the tab redirects or reloads while the outline is in progress, the panel outlines the page that loads, and if you click **Open Semantic Zoom** before you sign in, the panel outlines the page after the sign-in completes.
+The only model requests that contain the page's URL or title are explore and related-pages requests. Opening the panel, hovering, scrolling, and restoring an outline from the cache send no model request. An outline that you asked for can start again without a further click in two cases: if the tab redirects or reloads while the outline is in progress, the panel outlines the page that loads, and if you click **Semantic Explorer** before you sign in, the panel outlines the page after the sign-in completes.
 
 While you're signed in, the extension also makes the following requests, which contain no page content:
 
@@ -181,15 +181,15 @@ The following table lists the `just` recipes and whether each one spends your pl
 | `just typecheck` | Runs the type checker on every workspace. | None |
 | `just fmt` | Rewrites files in place to fix formatting and lint findings. | None |
 | `just check` | Runs `just fmt`, and then the linter, the type checker, and the unit tests. | None |
-| `just sign-in` | Signs in with ChatGPT from the terminal and saves the session for `just e2e` and `just bench`. | None |
 | `just e2e` | Builds the extension, and then runs the browser tests. | Yes, if a sign-in is saved |
 | `just bench` | Builds the extension, and then runs the speed benchmark and prints the median and worst time for each metric. | Yes |
 
 Linting and formatting use ultracite (`oxlint` and `oxfmt`) and its anti-slop rules. No model name, reasoning effort, or service tier is hardcoded. Everything that the extension shows or sends comes from the account's model list.
 
-`just sign-in` saves the session, including its refresh token, to `~/.config/open-semantic-zoom/store.json` and restricts the file to its owner. To show who is signed in, or to revoke and remove the saved session, run the script's `status` or `sign-out` command from the `apps/extension` directory:
+To sign in from the terminal for `just e2e` and `just bench` (saving the session, including its refresh token, to `~/.config/open-semantic-zoom/store.json` restricted to its owner), or to show who is signed in or sign out, run `e2e/sign-in.ts` from the `apps/extension` directory:
 
 ```sh
+mise exec -- bun e2e/sign-in.ts
 mise exec -- bun e2e/sign-in.ts status
 mise exec -- bun e2e/sign-in.ts sign-out
 ```
@@ -204,7 +204,7 @@ mise exec -- bunx playwright install chromium
 
 Without a saved sign-in, `just e2e` runs the offline suites and skips the rest. The offline suites cover extraction and scrolling on saved and edge-case pages (`extraction.test.ts` and `extraction-edge.test.ts`), inline view on the saved pages (`inline.test.ts`), the panel's signed-out and signed-in states (`states.test.ts` and `panel-smoke.test.ts`), and the terminal sign-in command against a fake service (`sign-in.test.ts`).
 
-After you run `just sign-in`, each `just e2e` run also runs the suites that call the model, which spends your plan's usage: the outline (`outline.test.ts`), explore and images (`explore.test.ts`), the trail and zoom out (`trail.test.ts`), click-to-scroll (`scroll.test.ts`), inline view through the panel (`inline-live.test.ts`), and the signed-in panel (`panel-smoke.test.ts`).
+After you sign in with `bun e2e/sign-in.ts`, each `just e2e` run also runs the suites that call the model, which spends your plan's usage: the outline (`outline.test.ts`), explore and images (`explore.test.ts`), the trail and zoom out (`trail.test.ts`), click-to-scroll (`scroll.test.ts`), inline view through the panel (`inline-live.test.ts`), and the signed-in panel (`panel-smoke.test.ts`).
 
 The following environment variables change a test run:
 

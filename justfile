@@ -27,14 +27,10 @@ check: fmt
   mise exec -- bun run typecheck
   mise exec -- bun run test
 
-# Browser tests against the built extension. Needs `just sign-in` once for the live-model tests.
+# Browser tests against the built extension. Needs a saved sign-in (`bun e2e/sign-in.ts` in apps/extension) once for the live-model tests.
 e2e *args: build
   mise exec -- bun run --filter '@open-semantic-zoom/extension' e2e {{args}}
 
 # Speed benchmark against the fixture pages; prints p50 and worst per metric.
 bench *args: build
   mise exec -- bun run --filter '@open-semantic-zoom/extension' bench {{args}}
-
-# Sign in with ChatGPT from the terminal so e2e and bench can call the model.
-sign-in:
-  mise exec -- bun run --filter '@open-semantic-zoom/extension' sign-in

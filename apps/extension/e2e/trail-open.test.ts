@@ -46,7 +46,7 @@ let panel: Page
 const live = await loadLiveCredentials()
 if (live === null) {
   console.log(
-    "trail-open: skipping. No usable ChatGPT sign-in was found; run `just sign-in` to create one."
+    "trail-open: skipping. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension to create one."
   )
 }
 
