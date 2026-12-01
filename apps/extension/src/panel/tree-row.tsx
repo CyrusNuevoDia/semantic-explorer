@@ -85,13 +85,19 @@ export const useTreeItem = (id: string): TreeItem => {
 }
 
 /**
- * A row's children: guide line running down from the center of the parent's dot slot (`ml-3`), and
- * left padding that aligns the left edge of each child's 24 px dot/spinner hover target with the
- * parent's text column (`3 + 4.5 = 7.5` spacing units = `w-6` + `gap-1.5`, minus the 1 px border).
- * The right padding leaves room for a focus ring, which the fold around the group would clip.
+ * The vertical guide line on an open tree row: centered under the 24 px dot slot, starting just
+ * below the dot/icon and running beside the row's gist or wrapped lines all the way down through
+ * its children. Shown while Base UI marks the collapsible root `data-open`.
  */
-export const GROUP =
-  "ml-3 border-l pr-1 pl-[calc(var(--spacing)*4.5-1px)] dark:border-foreground/15"
+export const GUIDE =
+  "relative before:pointer-events-none before:absolute before:top-[calc(0.7em+0.6875rem)] before:bottom-0 before:left-[calc(var(--spacing)*3-0.5px)] before:w-px before:bg-border before:opacity-0 before:transition-opacity before:duration-150 before:ease-out data-open:before:opacity-100 data-open:before:duration-200 dark:before:bg-foreground/15 motion-reduce:before:transition-none"
+
+/**
+ * A row's children: left offset aligning each child's 24 px dot/spinner hover target with the
+ * parent's text column (`ml-3` + `pl-4.5` = `7.5` spacing units = `w-6` + `gap-1.5`). The right
+ * padding leaves room for a focus ring, which the fold around the group would clip.
+ */
+export const GROUP = "ml-3 pr-1 pl-4.5"
 
 /**
  * The part of a row that opens and closes. Base UI measures the content into

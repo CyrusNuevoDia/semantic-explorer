@@ -13,7 +13,17 @@ import { panelStatus } from "./status"
 import { currentNode, isPageBusy } from "./store"
 import type { PanelState } from "./store"
 import { PAGE, trailId } from "./tree-ids"
-import { ClosedDot, Dot, FOCUS_WITHIN, FOLD, GIST, GROUP, LINE, useTreeItem } from "./tree-row"
+import {
+  ClosedDot,
+  Dot,
+  FOCUS_WITHIN,
+  FOLD,
+  GIST,
+  GROUP,
+  GUIDE,
+  LINE,
+  useTreeItem,
+} from "./tree-row"
 import type { TreeItemProps } from "./tree-row"
 
 /**
@@ -90,10 +100,15 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   const collapsed = usePanel((state) => state.pageCollapsed)
   const busy = usePanel(isPageBusy)
   const first = usePanel((state) => state.outline.rows.get(state.outline.keys[0] ?? 0))
+  const status = usePanel((state) => panelStatus(state).status)
   const unoutlined = usePanel(isUnoutlined)
   const { outline, scrollTo, zoomIn, zoomOut } = useActions()
   const { focus, props } = useTreeItem(PAGE)
   const open = !(collapsed || unoutlined)
+  // While an outline is still waiting for its first section, the collapsible body is empty, so
+  // hold the guide line until there are sections or a notice below the page line.
+  const hasBody =
+    first !== undefined || (status !== "outlining" && status !== "ready" && status !== "idle")
   const handleOpenChange = (): void => {
     if (busy) {
       return
@@ -125,7 +140,15 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
       disabled={busy}
       onOpenChange={handleOpenChange}
       open={open}
-      render={<li data-osz-current="true" data-osz-row="page" data-osz-url={url} role="none" />}
+      render={
+        <li
+          className={hasBody ? GUIDE : undefined}
+          data-osz-current="true"
+          data-osz-row="page"
+          data-osz-url={url}
+          role="none"
+        />
+      }
     >
       <PageLine
         dot={

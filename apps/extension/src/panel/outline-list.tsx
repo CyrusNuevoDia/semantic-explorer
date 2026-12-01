@@ -17,7 +17,7 @@ import { Points, rangeLabel } from "./points"
 import { isPageBusy } from "./store"
 import type { PanelState } from "./store"
 import { isSection, isTrail, PAGE, trailId, trailURL } from "./tree-ids"
-import { Dot, FOCUS_WITHIN, FOLD, GIST, LINE, TreeContext, useTreeItem } from "./tree-row"
+import { Dot, FOCUS_WITHIN, FOLD, GIST, GUIDE, LINE, TreeContext, useTreeItem } from "./tree-row"
 import type { OutlineTree } from "./tree-row"
 
 // The tree's root, above the pages; the other ids are in `tree-ids`.
@@ -129,7 +129,7 @@ const SectionView = ({ position, start }: SectionProps) => {
           data-osz-start={row.start}
           data-osz-streaming={arriving}
           // Placeholders for gists not yet written vary in width from row to row.
-          className="nth-[3n]:[--placeholder-width:68%] nth-[3n+2]:[--placeholder-width:60%]"
+          className={`${GUIDE} nth-[3n]:[--placeholder-width:68%] nth-[3n+2]:[--placeholder-width:60%]`}
           ref={item}
           role="none"
         />

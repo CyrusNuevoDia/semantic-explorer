@@ -10,7 +10,7 @@ import type { ExplorePath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { useActions, usePanel } from "./panel-context"
-import { Dot, PendingRow, FOCUS_STOP, FOLD, GROUP, LINE, useTreeItem } from "./tree-row"
+import { Dot, PendingRow, FOCUS_STOP, FOLD, GROUP, GUIDE, LINE, useTreeItem } from "./tree-row"
 import { followOnEnter, webURL } from "./web-link"
 
 type ExploreRowProps = {
@@ -43,6 +43,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
       open={open}
       render={
         <li
+          className={GUIDE}
           data-osz-depth={live ? nodeDepth(path) : undefined}
           data-osz-path={live ? path : undefined}
           data-osz-row={live ? "explore" : undefined}

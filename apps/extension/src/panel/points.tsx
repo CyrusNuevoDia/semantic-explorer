@@ -10,7 +10,17 @@ import { pointPath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { useActions, usePanel } from "./panel-context"
-import { Dot, SkeletonRow, FOCUS_STOP, FOLD, GROUP, LINE, META, useTreeItem } from "./tree-row"
+import {
+  Dot,
+  SkeletonRow,
+  FOCUS_STOP,
+  FOLD,
+  GROUP,
+  GUIDE,
+  LINE,
+  META,
+  useTreeItem,
+} from "./tree-row"
 
 /**
  * How a block range reads to a reader: `¶12–15`, or `¶22` for one block. Word joiners hold the
@@ -56,6 +66,7 @@ const PointView = ({ arriving, index, live, part, start }: PointProps) => {
       open={open}
       render={
         <li
+          className={GUIDE}
           data-osz-end={live ? end : undefined}
           data-osz-path={live ? path : undefined}
           data-osz-row={live ? "compact" : undefined}
