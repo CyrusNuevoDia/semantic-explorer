@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
-import { createMemoryCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
-import { createSession } from "@open-semantic-zoom/chatgpt/session"
+import { createMemoryCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
+import { createSession } from "@semantic-explorer/chatgpt/session"
 import {
   createFakeFetch,
   jsonResponse,
   streamedResponse,
   utf8,
-} from "@open-semantic-zoom/chatgpt/testing"
-import type { RecordedRequest } from "@open-semantic-zoom/chatgpt/testing"
-import { z } from "@open-semantic-zoom/chatgpt/zod"
+} from "@semantic-explorer/chatgpt/testing"
+import type { RecordedRequest } from "@semantic-explorer/chatgpt/testing"
+import { z } from "@semantic-explorer/chatgpt/zod"
 
 import type { ModelRequest, ModelStreamEvent } from "./model-stream"
 import { createSDKStream } from "./sdk-stream"

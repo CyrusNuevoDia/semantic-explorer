@@ -32,7 +32,7 @@ const begin = async (
 ) => {
   const started = await beginSignIn(
     { fetch: serviceWithoutTokens().fetch, store },
-    { appName: "Open Semantic Zoom", port: 1455, ...options }
+    { appName: "Semantic Explorer", port: 1455, ...options }
   )
   const { pending, url } = valueOf(started)
   return { pending, query: Object.fromEntries(new URL(url).searchParams), url }
@@ -50,7 +50,7 @@ describe("beginSignIn", () => {
 
     expect(url.startsWith(`${FAKE_ENDPOINTS.authorization}?`)).toBe(true)
     expect(query).toEqual({
-      agent_name_hint: "Open Semantic Zoom",
+      agent_name_hint: "Semantic Explorer",
       client_id: "dynamic_agent_client",
       code_challenge: Buffer.from(challenge).toString("base64url"),
       code_challenge_method: "S256",
@@ -127,7 +127,7 @@ describe("beginSignIn", () => {
     const { query } = await begin(store, { newRegistration: true })
 
     expect(query.client_id).toBe("dynamic_agent_client")
-    expect(query.agent_name_hint).toBe("Open Semantic Zoom")
+    expect(query.agent_name_hint).toBe("Semantic Explorer")
     expect(Object.keys(query)).not.toContain("login_hint")
   })
 
@@ -135,7 +135,7 @@ describe("beginSignIn", () => {
     const { fetch } = createFakeFetch(() => jsonResponse({ issuer: "https://auth.example.com" }))
     const started = await beginSignIn(
       { fetch, store: createMemoryCredentialStore() },
-      { appName: "Open Semantic Zoom", port: 1455 }
+      { appName: "Semantic Explorer", port: 1455 }
     )
 
     expect(errorOf(started).kind).toBe("invalid-response")
@@ -527,7 +527,7 @@ describe("sign-in on port 80", () => {
     const store = createMemoryCredentialStore()
     const started = await beginSignIn(
       { fetch: serviceWithoutTokens().fetch, store },
-      { appName: "Open Semantic Zoom", port: 80 }
+      { appName: "Semantic Explorer", port: 80 }
     )
     const { pending } = valueOf(started)
     const query = `?code=code-1&state=${pending.state}&client_id=oaiapp_new`
@@ -575,7 +575,7 @@ describe("sign-in when the issuer's documents cannot be fetched", () => {
     const { fetch } = createFakeFetch(() => new Response("blocked", { status: 401 }))
     const started = await beginSignIn(
       { fetch, store: createMemoryCredentialStore() },
-      { appName: "Open Semantic Zoom", port: 1455 }
+      { appName: "Semantic Explorer", port: 1455 }
     )
 
     expect(errorOf(started)).toMatchObject({ kind: "unavailable", retryable: true })

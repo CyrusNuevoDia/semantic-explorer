@@ -7,7 +7,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 import type { BrowserContext, Page, Worker } from "playwright"
 import { chromium } from "playwright"
 
@@ -65,7 +65,7 @@ export const launchExtension = async (options: LaunchOptions = {}): Promise<Exte
   if (!existsSync(path.join(EXTENSION_DIST, "manifest.json"))) {
     throw new Error(`No built extension at ${EXTENSION_DIST}; run \`bun run build\` first.`)
   }
-  const workDir = await mkdtemp(path.join(tmpdir(), "open-semantic-zoom-"))
+  const workDir = await mkdtemp(path.join(tmpdir(), "semantic-explorer-"))
   const profileDir = path.join(workDir, "profile")
   const extensionDir = path.join(workDir, "extension")
   await cp(EXTENSION_DIST, extensionDir, { recursive: true })

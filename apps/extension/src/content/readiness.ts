@@ -4,7 +4,7 @@
  * renders the page. Either way an outline of what is there now would be an outline of nothing.
  * The elements that give a check away are found by `check-markers.ts`.
  */
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 
 import type { Readiness } from "../messages"
 

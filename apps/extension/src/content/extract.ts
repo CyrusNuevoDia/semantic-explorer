@@ -1,5 +1,5 @@
 /** Turns the live document into the main content's blocks and their scroll targets. */
-import type { Block, BlockLink } from "@open-semantic-zoom/outline/block"
+import type { Block, BlockLink } from "@semantic-explorer/outline/block"
 
 import type { DraftWeight } from "./content-root"
 import { chooseContent } from "./content-root"

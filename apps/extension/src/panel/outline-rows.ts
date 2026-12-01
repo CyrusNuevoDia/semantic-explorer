@@ -1,6 +1,6 @@
-import type { Movement } from "@open-semantic-zoom/outline/movement"
-import type { OutlineEvent } from "@open-semantic-zoom/outline/outline-parser"
-import type { OutlineWindow } from "@open-semantic-zoom/outline/outline-prompt"
+import type { Movement } from "@semantic-explorer/outline/movement"
+import type { OutlineEvent } from "@semantic-explorer/outline/outline-parser"
+import type { OutlineWindow } from "@semantic-explorer/outline/outline-prompt"
 
 /** One movement as the panel shows it. */
 export type MovementRow = {

@@ -1,6 +1,6 @@
-import type { StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
-import { parseJSONWith } from "@open-semantic-zoom/chatgpt/zod"
-import type { z } from "@open-semantic-zoom/chatgpt/zod"
+import type { StorageArea } from "@semantic-explorer/chatgpt/credential-store"
+import { parseJSONWith } from "@semantic-explorer/chatgpt/zod"
+import type { z } from "@semantic-explorer/chatgpt/zod"
 
 /** One JSON record under one storage key, validated every time it is read. */
 export type JSONRecord<T> = {

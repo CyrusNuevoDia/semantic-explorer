@@ -10,9 +10,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import type { Movement } from "@open-semantic-zoom/outline/movement"
-import { verifyCompact, verifyOutline } from "@open-semantic-zoom/outline/verify"
-import type { CompactRendition } from "@open-semantic-zoom/outline/verify"
+import type { Movement } from "@semantic-explorer/outline/movement"
+import { verifyCompact, verifyOutline } from "@semantic-explorer/outline/verify"
+import type { CompactRendition } from "@semantic-explorer/outline/verify"
 import type { Page } from "playwright"
 
 import type { ExtractResponse } from "../src/messages"

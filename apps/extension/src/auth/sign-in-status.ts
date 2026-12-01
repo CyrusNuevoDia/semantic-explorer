@@ -1,5 +1,5 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import { z } from "@open-semantic-zoom/chatgpt/zod"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import { z } from "@semantic-explorer/chatgpt/zod"
 
 import { sessionArea } from "../storage/areas"
 import { jsonRecord } from "../storage/json-record"

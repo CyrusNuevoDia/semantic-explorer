@@ -1,4 +1,4 @@
-import { formatRange } from "@open-semantic-zoom/outline/movement"
+import { formatRange } from "@semantic-explorer/outline/movement"
 import { memo, useMemo } from "react"
 import { useShallow } from "zustand/react/shallow"
 

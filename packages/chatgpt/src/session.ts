@@ -12,7 +12,7 @@ import type { Result } from "./result.ts"
 import { refreshTokens, revokeRefreshToken } from "./token-endpoint.ts"
 import type { TokenSet } from "./token-endpoint.ts"
 
-const LOCK_NAME = "open-semantic-zoom.chatgpt.credentials"
+const LOCK_NAME = "semantic-explorer.chatgpt.credentials"
 
 /**
  * The lock the session changes stored credentials under. A task queued on it after `signOut` has

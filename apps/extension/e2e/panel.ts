@@ -1,11 +1,11 @@
-import type { Credentials } from "@open-semantic-zoom/chatgpt/credential-store"
+import type { Credentials } from "@semantic-explorer/chatgpt/credential-store"
 /**
  * Drives the side panel page for the end-to-end tests and the benchmark: opening it on a tab,
  * simulating the toolbar click, waiting on its status and performance marks, and reading its rows.
  * Everything here goes through the panel's test contract (`data-osz-*` attributes and `osz:` marks).
  */
-import { MODEL_CALLS_SCOPE } from "@open-semantic-zoom/chatgpt/endpoints"
-import type { Movement } from "@open-semantic-zoom/outline/movement"
+import { MODEL_CALLS_SCOPE } from "@semantic-explorer/chatgpt/endpoints"
+import type { Movement } from "@semantic-explorer/outline/movement"
 import type { Locator, Page, Worker } from "playwright"
 
 import type { ExtensionBrowser } from "./browser"

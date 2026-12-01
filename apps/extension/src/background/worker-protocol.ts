@@ -3,11 +3,11 @@
  * the sign-in status, the click record) travels through `chrome.storage` instead, so that it
  * survives the worker being stopped; messages are only for asking the worker to do something.
  */
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import { err } from "@open-semantic-zoom/chatgpt/result"
-import type { Result } from "@open-semantic-zoom/chatgpt/result"
-import type { Session } from "@open-semantic-zoom/chatgpt/session"
-import { z } from "@open-semantic-zoom/chatgpt/zod"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import { err } from "@semantic-explorer/chatgpt/result"
+import type { Result } from "@semantic-explorer/chatgpt/result"
+import type { Session } from "@semantic-explorer/chatgpt/session"
+import { z } from "@semantic-explorer/chatgpt/zod"
 
 import { publicAuthError } from "../auth/sign-in-flow"
 

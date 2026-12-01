@@ -35,7 +35,7 @@ test("the cache version covers the planners, input renderers, parsers, and their
     "windows",
   ]
   await Promise.all(
-    entries.map((name) => visit(import.meta.resolve(`@open-semantic-zoom/outline/${name}`)))
+    entries.map((name) => visit(import.meta.resolve(`@semantic-explorer/outline/${name}`)))
   )
   const ordered = [...sources.keys()].toSorted().map((key) => sources.get(key) ?? "")
   expect(await PROMPT_VERSION).toBe(await versionOfPrompts(ordered))

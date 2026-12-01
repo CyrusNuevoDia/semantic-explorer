@@ -1,4 +1,4 @@
-import type { ExploreBullet } from "@open-semantic-zoom/outline/explore-parser"
+import type { ExploreBullet } from "@semantic-explorer/outline/explore-parser"
 
 import { childPath, parentPath, parseExplorePath, pointPath } from "./explore-path"
 import type { ExplorePath } from "./explore-path"

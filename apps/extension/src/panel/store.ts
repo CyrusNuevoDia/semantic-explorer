@@ -1,7 +1,7 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import type { Model } from "@open-semantic-zoom/chatgpt/models"
-import type { Block } from "@open-semantic-zoom/outline/block"
-import type { ExploreBullet } from "@open-semantic-zoom/outline/explore-parser"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import type { Model } from "@semantic-explorer/chatgpt/models"
+import type { Block } from "@semantic-explorer/outline/block"
+import type { ExploreBullet } from "@semantic-explorer/outline/explore-parser"
 import { createStore } from "zustand/vanilla"
 import type { StoreApi } from "zustand/vanilla"
 

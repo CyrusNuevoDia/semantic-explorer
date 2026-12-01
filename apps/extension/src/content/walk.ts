@@ -4,7 +4,7 @@
  * The walk reads styles only through `checkVisibility` and computed style and never writes to the
  * DOM, so the browser computes style and layout at most once for the whole pass.
  */
-import type { BlockKind } from "@open-semantic-zoom/outline/block"
+import type { BlockKind } from "@semantic-explorer/outline/block"
 
 import {
   attributeOf,

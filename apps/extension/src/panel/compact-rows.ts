@@ -1,6 +1,6 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import type { CompactEvent } from "@open-semantic-zoom/outline/compact-parser"
-import type { CompactParagraph } from "@open-semantic-zoom/outline/movement"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import type { CompactEvent } from "@semantic-explorer/outline/compact-parser"
+import type { CompactParagraph } from "@semantic-explorer/outline/movement"
 
 /** One movement's compact rendition as the panel shows it. */
 export type CompactState = {

@@ -1,17 +1,17 @@
-import type { CredentialStore, StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
-import { failure, signInFailure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import type { Fetch, Lock } from "@open-semantic-zoom/chatgpt/platform"
-import { CREDENTIAL_LOCK } from "@open-semantic-zoom/chatgpt/session"
-import type { Session } from "@open-semantic-zoom/chatgpt/session"
+import type { CredentialStore, StorageArea } from "@semantic-explorer/chatgpt/credential-store"
+import { failure, signInFailure } from "@semantic-explorer/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import type { Fetch, Lock } from "@semantic-explorer/chatgpt/platform"
+import { CREDENTIAL_LOCK } from "@semantic-explorer/chatgpt/session"
+import type { Session } from "@semantic-explorer/chatgpt/session"
 import {
   beginSignIn,
   completeSignIn,
   loopbackRedirectURI,
   parseCallback,
   parsePendingSignIn,
-} from "@open-semantic-zoom/chatgpt/sign-in"
-import { z } from "@open-semantic-zoom/chatgpt/zod"
+} from "@semantic-explorer/chatgpt/sign-in"
+import { z } from "@semantic-explorer/chatgpt/zod"
 
 import { jsonRecord } from "../storage/json-record"
 import type { SignInStatus } from "./sign-in-status"
@@ -31,7 +31,7 @@ export const CALLBACK_URL_FILTER = {
   ports: [LOOPBACK_PORT],
   schemes: ["http"],
 }
-const LOCK_NAME = "open-semantic-zoom.sign-in"
+const LOCK_NAME = "semantic-explorer.sign-in"
 
 const COULD_NOT_OPEN = failure("api", undefined, "The sign-in page could not be opened. Try again.")
 

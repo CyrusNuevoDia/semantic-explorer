@@ -1,5 +1,5 @@
 {
-  "name": "@open-semantic-zoom/extension",
+  "name": "@semantic-explorer/extension",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "@fontsource-variable/geist": "5.3.0",
     "@headless-tree/core": "1.8.1",
     "@headless-tree/react": "1.8.1",
-    "@open-semantic-zoom/chatgpt": "workspace:*",
-    "@open-semantic-zoom/outline": "workspace:*",
+    "@semantic-explorer/chatgpt": "workspace:*",
+    "@semantic-explorer/outline": "workspace:*",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "lucide-react": "1.81.0",

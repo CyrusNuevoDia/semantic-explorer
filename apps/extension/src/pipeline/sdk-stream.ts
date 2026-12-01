@@ -1,12 +1,12 @@
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { Fetch } from "@open-semantic-zoom/chatgpt/platform"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { Fetch } from "@semantic-explorer/chatgpt/platform"
 import {
   createSDK,
   errorFromSDK,
   errorFromSDKStream,
   streamingParams,
-} from "@open-semantic-zoom/chatgpt/sdk"
-import type { Session } from "@open-semantic-zoom/chatgpt/session"
+} from "@semantic-explorer/chatgpt/sdk"
+import type { Session } from "@semantic-explorer/chatgpt/session"
 import type {
   ResponseInputMessageContentList,
   ResponseUsage,

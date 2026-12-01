@@ -1,4 +1,4 @@
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 
 const UINT32 = 2 ** 32
 

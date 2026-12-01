@@ -5,7 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 import type { JSHandle, Page } from "playwright"
 
 import type {

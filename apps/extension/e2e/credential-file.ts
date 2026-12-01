@@ -5,23 +5,20 @@ import { mkdir, open, rename, rm } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 
-import { createCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
+import { createCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
 import type {
   Credentials,
   CredentialStore,
   StorageArea,
-} from "@open-semantic-zoom/chatgpt/credential-store"
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
-import type { Clock, Fetch, Lock } from "@open-semantic-zoom/chatgpt/platform"
-import { err, ok } from "@open-semantic-zoom/chatgpt/result"
-import type { Result } from "@open-semantic-zoom/chatgpt/result"
-import {
-  createSession,
-  createSessionWithMinimumLifetime,
-} from "@open-semantic-zoom/chatgpt/session"
-import type { Session } from "@open-semantic-zoom/chatgpt/session"
-import { parseJSONWith, z } from "@open-semantic-zoom/chatgpt/zod"
+} from "@semantic-explorer/chatgpt/credential-store"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
+import type { Clock, Fetch, Lock } from "@semantic-explorer/chatgpt/platform"
+import { err, ok } from "@semantic-explorer/chatgpt/result"
+import type { Result } from "@semantic-explorer/chatgpt/result"
+import { createSession, createSessionWithMinimumLifetime } from "@semantic-explorer/chatgpt/session"
+import type { Session } from "@semantic-explorer/chatgpt/session"
+import { parseJSONWith, z } from "@semantic-explorer/chatgpt/zod"
 
 /** How much lifetime a token handed to a test or a benchmark run should have left. */
 export const COMFORTABLE_LIFETIME_MS = 20 * 60_000
@@ -88,11 +85,11 @@ const credentialLock = (filePath: string): Lock => {
 
 /**
  * Where the terminal tools keep the sign-in: the path in `OSZ_CREDENTIALS_FILE` when it is set
- * (tests point it at a temporary file), otherwise `~/.config/open-semantic-zoom/store.json`.
+ * (tests point it at a temporary file), otherwise `~/.config/semantic-explorer/store.json`.
  */
 export const credentialFilePath = (override: string | undefined): string =>
   override === undefined || override === ""
-    ? path.join(homedir(), ".config", "open-semantic-zoom", "store.json")
+    ? path.join(homedir(), ".config", "semantic-explorer", "store.json")
     : override
 
 // Flushes a directory entry to disk, where the platform allows a directory to be opened.

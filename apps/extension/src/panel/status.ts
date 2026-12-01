@@ -1,5 +1,5 @@
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
 
 import type { PanelState, RunState } from "./store"
 

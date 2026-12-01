@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test"
 
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
 
 import { PROTOCOL_VERSION } from "../messages"
 import type { ContentRequest, ExtractResponse } from "../messages"

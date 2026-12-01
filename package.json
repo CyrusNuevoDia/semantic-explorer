@@ -1,5 +1,5 @@
 {
-  "name": "@open-semantic-zoom/monorepo",
+  "name": "@semantic-explorer/monorepo",
   "version": "0.1.0",
   "private": true,
   "workspaces": [
@@ -8,7 +8,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "bun run --filter '@open-semantic-zoom/extension' build",
+    "build": "bun run --filter '@semantic-explorer/extension' build",
     "check": "ultracite check",
     "fix": "ultracite fix",
     "test": "bun test --pass-with-no-tests --path-ignore-patterns='**/e2e/**'",

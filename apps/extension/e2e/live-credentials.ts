@@ -3,9 +3,9 @@
  * extension under test. Token values are never printed and never written anywhere but the
  * extension's own storage in the throwaway browser profile.
  */
-import { createCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import type { Credentials, StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
-import { parseJSONWith, z } from "@open-semantic-zoom/chatgpt/zod"
+import { createCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import type { Credentials, StorageArea } from "@semantic-explorer/chatgpt/credential-store"
+import { parseJSONWith, z } from "@semantic-explorer/chatgpt/zod"
 import type { Worker } from "playwright"
 
 import { currentCredentials, openUserCredentialFile } from "./credential-file"

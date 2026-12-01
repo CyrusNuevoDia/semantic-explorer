@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
-import type { CompactParagraph, Movement } from "@open-semantic-zoom/outline/movement"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
+import type { CompactParagraph, Movement } from "@semantic-explorer/outline/movement"
 
 import { createMemoryArea } from "../storage/memory-area"
 import { createPageCache, pageStorageKey, pageURL, touchRecent } from "./page-cache"

@@ -1,5 +1,5 @@
-import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
-import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
+import { preferArxivHTML } from "@semantic-explorer/outline/arxiv-url"
+import type { RelatedPage } from "@semantic-explorer/outline/related-parser"
 
 import { pageURL } from "../cache/page-cache"
 

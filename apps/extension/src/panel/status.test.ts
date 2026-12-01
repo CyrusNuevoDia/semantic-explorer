@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { errorFromDetails, failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import { errorFromDetails, failure } from "@semantic-explorer/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
 
 import { errorActions, errorActionsNow, errorCopy, panelStatus, runStateAfter } from "./status"
 import type { CallEnded } from "./status"

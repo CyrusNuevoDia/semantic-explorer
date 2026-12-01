@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readdir, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import type { Credentials } from "@open-semantic-zoom/chatgpt/credential-store"
+import type { Credentials } from "@semantic-explorer/chatgpt/credential-store"
 import {
   createFakeService,
   createSigningKey,
@@ -11,8 +11,8 @@ import {
   FAKE_ENDPOINTS,
   jsonResponse,
   valueOf,
-} from "@open-semantic-zoom/chatgpt/testing"
-import type { RecordedRequest } from "@open-semantic-zoom/chatgpt/testing"
+} from "@semantic-explorer/chatgpt/testing"
+import type { RecordedRequest } from "@semantic-explorer/chatgpt/testing"
 
 import { createFileStorageArea, currentCredentials, openCredentialFile } from "./credential-file.ts"
 import { runCommand } from "./sign-in.ts"

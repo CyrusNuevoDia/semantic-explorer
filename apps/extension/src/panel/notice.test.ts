@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { errorFromDetails, failure } from "@open-semantic-zoom/chatgpt/errors"
+import { errorFromDetails, failure } from "@semantic-explorer/chatgpt/errors"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createStore } from "zustand/vanilla"

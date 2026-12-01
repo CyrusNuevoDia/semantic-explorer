@@ -1,4 +1,4 @@
-import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
+import { preferArxivHTML } from "@semantic-explorer/outline/arxiv-url"
 import type { KeyboardEvent } from "react"
 
 /**

@@ -1,4 +1,4 @@
-import type { InputImage } from "@open-semantic-zoom/outline/block-line"
+import type { InputImage } from "@semantic-explorer/outline/block-line"
 
 /**
  * Loads the images of one request as data URLs, in order, or resolves null when any of them could

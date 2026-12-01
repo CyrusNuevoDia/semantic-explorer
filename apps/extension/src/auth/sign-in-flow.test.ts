@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
-import { createMemoryCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import { DISCOVERY_URL } from "@open-semantic-zoom/chatgpt/endpoints"
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
-import { CREDENTIAL_LOCK, createSession } from "@open-semantic-zoom/chatgpt/session"
-import { createFakeFetch, FAKE_DISCOVERY, jsonResponse } from "@open-semantic-zoom/chatgpt/testing"
-import type { RecordedRequest } from "@open-semantic-zoom/chatgpt/testing"
+import { createMemoryCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import { DISCOVERY_URL } from "@semantic-explorer/chatgpt/endpoints"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
+import { CREDENTIAL_LOCK, createSession } from "@semantic-explorer/chatgpt/session"
+import { createFakeFetch, FAKE_DISCOVERY, jsonResponse } from "@semantic-explorer/chatgpt/testing"
+import type { RecordedRequest } from "@semantic-explorer/chatgpt/testing"
 
 import { createMemoryArea } from "../storage/memory-area"
 import { createSignInFlow } from "./sign-in-flow"

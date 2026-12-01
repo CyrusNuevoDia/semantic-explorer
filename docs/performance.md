@@ -1,6 +1,6 @@
 # Performance
 
-This page records how fast open-semantic-zoom is, which design choices ("levers") were measured to get there, and what the ChatGPT plan route refuses. Every number below was measured unless a section says otherwise.
+This page records how fast semantic-explorer is, which design choices ("levers") were measured to get there, and what the ChatGPT plan route refuses. Every number below was measured unless a section says otherwise.
 
 All of these numbers were measured on a build from before the final round of review fixes (content script, outline package, auth and integration layer). They have not been retaken on the final build. Each table says how many runs a number rests on. The final 5-runs-per-fixture table was not run, to save the plan's allowance: `just bench` reproduces it on the current build (see the end of the page).
 

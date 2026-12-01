@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { Block, BlockKind } from "@open-semantic-zoom/outline/block"
+import type { Block, BlockKind } from "@semantic-explorer/outline/block"
 
 import { fingerprintBlocks } from "./fingerprint"
 

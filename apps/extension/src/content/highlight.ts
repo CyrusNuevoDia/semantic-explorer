@@ -6,9 +6,9 @@
 import { firstChildOf, sheetsOf } from "./dom"
 import type { ScrollTarget } from "./walk"
 
-const HIGHLIGHT_NAME = "open-semantic-zoom"
+const HIGHLIGHT_NAME = "semantic-explorer"
 // The first block of the range, where reading starts, is marked more strongly than the rest.
-const LEAD_NAME = "open-semantic-zoom-lead"
+const LEAD_NAME = "semantic-explorer-lead"
 const HIGHLIGHT_MS = 1600
 
 // The panel's accent as a wash: enough to find the place, not enough to read as a marker pen.

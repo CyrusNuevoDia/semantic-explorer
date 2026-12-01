@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { createInProcessLock } from "@open-semantic-zoom/chatgpt/platform"
+import { createInProcessLock } from "@semantic-explorer/chatgpt/platform"
 import { OpenAI } from "openai"
 
 import { createMemoryArea } from "../storage/memory-area"

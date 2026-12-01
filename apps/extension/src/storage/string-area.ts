@@ -1,4 +1,4 @@
-import type { StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
+import type { StorageArea } from "@semantic-explorer/chatgpt/credential-store"
 
 const isString = (value: unknown): value is string => typeof value === "string"
 

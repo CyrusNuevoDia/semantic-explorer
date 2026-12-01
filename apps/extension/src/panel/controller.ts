@@ -3,14 +3,14 @@
  * new one, and carries out what the user asks. State goes into the store; the browser is reached
  * from here and nowhere else in the panel.
  */
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import type { Model } from "@open-semantic-zoom/chatgpt/models"
-import { createSDK } from "@open-semantic-zoom/chatgpt/sdk"
-import type { SessionStatus } from "@open-semantic-zoom/chatgpt/session"
-import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
-import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
-import { DEFAULT_WINDOW_PLAN } from "@open-semantic-zoom/outline/windows"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import type { Model } from "@semantic-explorer/chatgpt/models"
+import { createSDK } from "@semantic-explorer/chatgpt/sdk"
+import type { SessionStatus } from "@semantic-explorer/chatgpt/session"
+import { preferArxivHTML } from "@semantic-explorer/outline/arxiv-url"
+import type { RelatedPage } from "@semantic-explorer/outline/related-parser"
+import { DEFAULT_WINDOW_PLAN } from "@semantic-explorer/outline/windows"
 
 import { createExtensionSession, extensionFetch, webLock } from "../auth/extension-session"
 import { signInStatusRecord } from "../auth/sign-in-status"

@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util"
 
-import { permitsModelCalls } from "@open-semantic-zoom/chatgpt/credential-store"
-import type { Identity } from "@open-semantic-zoom/chatgpt/credential-store"
-import type { Clock, Fetch } from "@open-semantic-zoom/chatgpt/platform"
-import { beginSignIn, completeSignIn, parseCallback } from "@open-semantic-zoom/chatgpt/sign-in"
-import type { PendingSignIn } from "@open-semantic-zoom/chatgpt/sign-in"
+import { permitsModelCalls } from "@semantic-explorer/chatgpt/credential-store"
+import type { Identity } from "@semantic-explorer/chatgpt/credential-store"
+import type { Clock, Fetch } from "@semantic-explorer/chatgpt/platform"
+import { beginSignIn, completeSignIn, parseCallback } from "@semantic-explorer/chatgpt/sign-in"
+import type { PendingSignIn } from "@semantic-explorer/chatgpt/sign-in"
 
 import {
   CredentialFileFormatError,

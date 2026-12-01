@@ -1,4 +1,4 @@
-# Goal: verifier for open-semantic-zoom v0
+# Goal: verifier for semantic-explorer v0
 
 This is the standing definition of done. Run it top to bottom against the current state of the repo; grade from what you observe, never from memory. Do not edit a condition to make it pass. If a condition mis-encodes the goal, say so and fix the specification in the open.
 
@@ -104,7 +104,7 @@ For each of R1–R7 print PASS or FAIL with the evidence (command output, measur
 
 The user tried the extension in their own browser (Helium; sign-in, outline and click-to-scroll all worked) and changed the product. These requirements supersede anything above that conflicts with them.
 
-- **Roam Research look.** The panel looks and behaves like Roam: a tree of bullets, caret to expand and collapse, indent guide lines, clean sans-serif type, links in the accent color. No "Open Semantic Zoom" header inside the panel (the side panel has its own title bar). Type and buttons are large enough to read comfortably in a real side panel at 1x (body 16 px, primary buttons at least 44 px tall, nothing below 12 px).
+- **Roam Research look.** The panel looks and behaves like Roam: a tree of bullets, caret to expand and collapse, indent guide lines, clean sans-serif type, links in the accent color. No "Semantic Explorer" header inside the panel (the side panel has its own title bar). Type and buttons are large enough to read comfortably in a real side panel at 1x (body 16 px, primary buttons at least 44 px tall, nothing below 12 px).
 - **UI stack (user direction, 2026-11-29 20:06).** The panel's components come from shadcn/ui in its default theme with Base UI primitives, and the outline tree is built on headless-tree (https://headless-tree.lukasbach.com/). Hand-written component CSS is replaced by these; where this conflicts with the Roam look above, the default shadcn look wins and the Roam behaviour (bullets, caret, indent guides, expand in place) stays.
 - **No "Expand all" / "Collapse all" (user, 20:25).** Sections open one at a time. No boxed outline on mouse hover, focus rings for keyboard focus only, and no tooltip that covers text.
 - **Feedback round 2 (user, 21:15).** Dots, no carets: the bullet dot is the expand/collapse control on every node (halo when collapsed, like Roam), and its hover/focus ring is a perfect circle. The page title is a regular node with the sections indented under it. "Regenerate" is a plain button in the top bar. No "From the web" badge. Type is a bit bigger (default 17 px) with tighter lines (about 1.4), and settings have Font family (free text) and Font size (px). Stop is an icon. Loading skeletons align with the text they stand for. Explore bullets are terse, self-contained, sourced points (no narrated explanation, no invented scenarios, no "Read next:" label; link text is the source's real title). Live test runs use the fastest service tier.

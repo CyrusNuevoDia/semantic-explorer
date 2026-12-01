@@ -1,6 +1,6 @@
 /** Test support: a model stream whose responses a test writes by hand, one piece at a time. */
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
 
 import type { ModelRequest, ModelStream, ModelStreamEvent, TokenUsage } from "./model-stream"
 

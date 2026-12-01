@@ -1,4 +1,4 @@
-import type { InputImage } from "@open-semantic-zoom/outline/block-line"
+import type { InputImage } from "@semantic-explorer/outline/block-line"
 
 import type { ImageSource } from "./image-loader"
 import type { ModelRequest } from "./model-stream"

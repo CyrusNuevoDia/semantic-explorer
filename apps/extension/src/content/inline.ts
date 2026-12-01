@@ -7,7 +7,7 @@
  * the page as it was: {@link InlineView.measure} takes inline view off for the length of one
  * synchronous extraction, before the browser paints.
  */
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 
 import type {
   InlineBullet,

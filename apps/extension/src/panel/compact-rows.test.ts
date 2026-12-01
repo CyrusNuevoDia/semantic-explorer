@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { createCompactParser } from "@open-semantic-zoom/outline/compact-parser"
+import { createCompactParser } from "@semantic-explorer/outline/compact-parser"
 
 import { applyCompactEvents, applyPartEvents, NO_COMPACT } from "./compact-rows"
 

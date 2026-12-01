@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { ExploreBullet } from "@open-semantic-zoom/outline/explore-parser"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { ExploreBullet } from "@semantic-explorer/outline/explore-parser"
 
 import type { CompactState } from "./compact-rows"
 import { markdownOf, needsCopyExpansion } from "./markdown"

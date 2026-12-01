@@ -8,8 +8,8 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import type { Movement } from "@open-semantic-zoom/outline/movement"
-import { verifyOutline } from "@open-semantic-zoom/outline/verify"
+import type { Movement } from "@semantic-explorer/outline/movement"
+import { verifyOutline } from "@semantic-explorer/outline/verify"
 import type { Page } from "playwright"
 
 import type { ExtractResponse } from "../src/messages"

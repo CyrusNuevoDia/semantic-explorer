@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding agents setting up, building, testing, or modifying **Open Semantic Zoom** (extension display name: **Semantic Explorer**).
+Instructions for AI coding agents setting up, building, testing, or modifying **Semantic Explorer**.
 
 ## Quick setup for a user
 
@@ -16,21 +16,24 @@ When a user asks you to install or set up this repository so they can use the Ch
    - If neither `mise` nor `bun` is installed, install `mise` (`https://mise.jdx.dev`) or `bun` (`https://bun.sh`) first, or ask the user which they prefer.
 
 2. **Install dependencies.**
+
    ```sh
    bun install
    ```
+
    (If `mise` is not activated in the shell, prefix commands with `mise exec --`.)
 
 3. **Build the extension.**
+
    ```sh
    just build
    # or without just:
    bun run build
    ```
+
    This outputs the unpacked Chrome extension to `apps/extension/dist/`. Verify `apps/extension/dist/manifest.json` exists.
 
-4. **Hand off the Chrome load step to the user.**
-   Chrome does not allow loading unpacked extensions via CLI into a user's regular profile. Tell the user the exact absolute path to `apps/extension/dist` and give them these steps:
+4. **Hand off the Chrome load step to the user.** Chrome does not allow loading unpacked extensions via CLI into a user's regular profile. Tell the user the exact absolute path to `apps/extension/dist` and give them these steps:
    1. Open `chrome://extensions` in Chrome (version 120 or later).
    2. Enable **Developer mode** (top right).
    3. Click **Load unpacked** and select `<repo>/apps/extension/dist`.
@@ -58,15 +61,15 @@ Bun monorepo (`package.json` workspaces: `apps/*`, `packages/*`):
 | Task | With `just` | Direct `bun` | Spends ChatGPT usage? |
 | --- | --- | --- | --- |
 | Build extension | `just build` | `bun run build` | No |
-| Watch & rebuild | `just dev` | `bun run --filter '@open-semantic-zoom/extension' dev` | No |
+| Watch & rebuild | `just dev` | `bun run --filter '@semantic-explorer/extension' dev` | No |
 | Package zip | `just package` | Build then zip `apps/extension/dist` | No |
 | Format & autofix | `just fmt` | `bunx ultracite fix` | No |
 | Lint check | — | `bunx ultracite check` (or `bunx oxlint`) | No |
 | Typecheck all workspaces | `just typecheck` | `bun run typecheck` | No |
 | Unit tests (all workspaces) | `just test` | `bun run test` | No |
 | Full local check | `just check` | `bunx ultracite fix && bunx ultracite check && bun run typecheck && bun run test` | No |
-| Browser E2E tests | `just e2e` | `bun run build && bun run --filter '@open-semantic-zoom/extension' e2e` | Only if signed in |
-| Speed benchmark | `just bench` | `bun run build && bun run --filter '@open-semantic-zoom/extension' bench` | Yes |
+| Browser E2E tests | `just e2e` | `bun run build && bun run --filter '@semantic-explorer/extension' e2e` | Only if signed in |
+| Speed benchmark | `just bench` | `bun run build && bun run --filter '@semantic-explorer/extension' bench` | Yes |
 
 ### E2E browser setup (optional)
 

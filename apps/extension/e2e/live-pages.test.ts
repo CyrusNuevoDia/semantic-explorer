@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import { verifyOutline } from "@open-semantic-zoom/outline/verify"
+import { verifyOutline } from "@semantic-explorer/outline/verify"
 import type { Page } from "playwright"
 
 import type { ExtractResponse } from "../src/messages"

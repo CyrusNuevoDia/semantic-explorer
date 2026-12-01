@@ -1,4 +1,4 @@
-import type { Model } from "@open-semantic-zoom/chatgpt/models"
+import type { Model } from "@semantic-explorer/chatgpt/models"
 
 /**
  * What the user picked, as saved. Each is the server's own name for the option, or null when the

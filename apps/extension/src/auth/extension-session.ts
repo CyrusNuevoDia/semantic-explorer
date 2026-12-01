@@ -1,7 +1,7 @@
-import { createCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import type { Fetch, Lock } from "@open-semantic-zoom/chatgpt/platform"
-import { createSession } from "@open-semantic-zoom/chatgpt/session"
-import type { Session } from "@open-semantic-zoom/chatgpt/session"
+import { createCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import type { Fetch, Lock } from "@semantic-explorer/chatgpt/platform"
+import { createSession } from "@semantic-explorer/chatgpt/session"
+import type { Session } from "@semantic-explorer/chatgpt/session"
 
 import { requestAccessToken } from "../background/worker-protocol"
 import { localArea } from "../storage/areas"

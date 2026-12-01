@@ -1,4 +1,4 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
 
 /** One call to the model: fixed instructions, optional shared content prefix, and task suffix. */
 export type ModelRequest = {

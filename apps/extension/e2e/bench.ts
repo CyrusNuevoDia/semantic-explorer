@@ -16,7 +16,7 @@
  */
 import { parseArgs } from "node:util"
 
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 
 import { extractRequest } from "../src/messages"
 import type { GrainResult } from "./bench-grain"

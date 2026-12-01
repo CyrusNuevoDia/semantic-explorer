@@ -1,5 +1,5 @@
-import { z } from "@open-semantic-zoom/chatgpt/zod"
-import { DEFAULT_WINDOW_PLAN } from "@open-semantic-zoom/outline/windows"
+import { z } from "@semantic-explorer/chatgpt/zod"
+import { DEFAULT_WINDOW_PLAN } from "@semantic-explorer/outline/windows"
 
 /**
  * What the panel's query string can switch, for tests and the benchmark. With no query string

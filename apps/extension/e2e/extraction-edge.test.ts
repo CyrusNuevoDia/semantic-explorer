@@ -5,7 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 import type { Page } from "playwright"
 
 import type { ExtractResponse } from "../src/messages"
@@ -101,13 +101,13 @@ const topOf = (page: Page, selector: string): Promise<number> =>
 /** What the page can see of the highlight: the start of each highlighted range, and its rule. */
 const highlightSeenByPage = (page: Page): Promise<{ ranges: string[]; styled: boolean }> =>
   page.evaluate(() => {
-    const highlight = CSS.highlights.get("open-semantic-zoom")
+    const highlight = CSS.highlights.get("semantic-explorer")
     const ranges: string[] = []
     for (const range of highlight ?? []) {
       ranges.push(range.toString().slice(0, 14))
     }
     const styled = document.adoptedStyleSheets.some((sheet) =>
-      [...sheet.cssRules].some((rule) => rule.cssText.includes("::highlight(open-semantic-zoom)"))
+      [...sheet.cssRules].some((rule) => rule.cssText.includes("::highlight(semantic-explorer)"))
     )
     return { ranges, styled }
   })
@@ -293,12 +293,12 @@ describe("extraction of awkward markup", () => {
   test("highlight cleanup preserves the page's own registry entry", async () => {
     const { page, tabId } = await open("highlight-owner")
     const extraction = await extract(tabId)
-    const original = await page.evaluateHandle(() => CSS.highlights.get("open-semantic-zoom"))
+    const original = await page.evaluateHandle(() => CSS.highlights.get("semantic-explorer"))
     await scrollTo(tabId, extraction, 1)
     const { ranges } = await highlightSeenByPage(page)
     expect(ranges).toHaveLength(1)
     await page.waitForFunction(
-      (entry) => CSS.highlights.get("open-semantic-zoom") === entry,
+      (entry) => CSS.highlights.get("semantic-explorer") === entry,
       original
     )
     const { styled } = await highlightSeenByPage(page)
@@ -306,15 +306,12 @@ describe("extraction of awkward markup", () => {
     await scrollTo(tabId, extraction, 1)
     const replacement = await page.evaluateHandle(() => {
       const entry = new Highlight()
-      CSS.highlights.set("open-semantic-zoom", entry)
+      CSS.highlights.set("semantic-explorer", entry)
       return entry
     })
     await pause(1800)
     expect(
-      await page.evaluate(
-        (entry) => CSS.highlights.get("open-semantic-zoom") === entry,
-        replacement
-      )
+      await page.evaluate((entry) => CSS.highlights.get("semantic-explorer") === entry, replacement)
     ).toBe(true)
   }, 10_000)
 

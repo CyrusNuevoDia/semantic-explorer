@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 
-import { createMemoryCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import { DISCOVERY_URL } from "@open-semantic-zoom/chatgpt/endpoints"
-import { createSession } from "@open-semantic-zoom/chatgpt/session"
-import { createFakeFetch, FAKE_DISCOVERY, jsonResponse } from "@open-semantic-zoom/chatgpt/testing"
+import { createMemoryCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import { DISCOVERY_URL } from "@semantic-explorer/chatgpt/endpoints"
+import { createSession } from "@semantic-explorer/chatgpt/session"
+import { createFakeFetch, FAKE_DISCOVERY, jsonResponse } from "@semantic-explorer/chatgpt/testing"
 
 import { accessTokenForPanel, isWorkerCommand, requestAccessToken } from "./worker-protocol"
 

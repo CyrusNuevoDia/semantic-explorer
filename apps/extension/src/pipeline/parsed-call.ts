@@ -1,7 +1,7 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
-import { failure } from "@open-semantic-zoom/chatgpt/errors"
-import type { Block } from "@open-semantic-zoom/outline/block"
-import type { PageMetadata } from "@open-semantic-zoom/outline/prompt-context"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
+import { failure } from "@semantic-explorer/chatgpt/errors"
+import type { Block } from "@semantic-explorer/outline/block"
+import type { PageMetadata } from "@semantic-explorer/outline/prompt-context"
 
 import type { ImageSource } from "./image-loader"
 import type { Limiter } from "./limiter"

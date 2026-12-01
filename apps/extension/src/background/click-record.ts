@@ -1,6 +1,6 @@
-import type { StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
-import type { Lock } from "@open-semantic-zoom/chatgpt/platform"
-import { z } from "@open-semantic-zoom/chatgpt/zod"
+import type { StorageArea } from "@semantic-explorer/chatgpt/credential-store"
+import type { Lock } from "@semantic-explorer/chatgpt/platform"
+import { z } from "@semantic-explorer/chatgpt/zod"
 
 import { jsonRecord } from "../storage/json-record"
 

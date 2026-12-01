@@ -1,4 +1,4 @@
-import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
+import type { ChatGPTError } from "@semantic-explorer/chatgpt/errors"
 import { cn } from "cn"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"

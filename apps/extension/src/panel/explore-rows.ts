@@ -1,4 +1,4 @@
-import type { ExploreBullet, ExploreEvent } from "@open-semantic-zoom/outline/explore-parser"
+import type { ExploreBullet, ExploreEvent } from "@semantic-explorer/outline/explore-parser"
 
 import type { ExploreState } from "./store"
 

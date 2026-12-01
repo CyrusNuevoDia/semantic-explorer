@@ -1,4 +1,4 @@
-import type { StorageArea } from "@open-semantic-zoom/chatgpt/credential-store"
+import type { StorageArea } from "@semantic-explorer/chatgpt/credential-store"
 
 /** An in-memory string area, for unit tests of code that reads and writes storage records. */
 export const createMemoryArea = (): StorageArea & { readonly keys: () => string[] } => {

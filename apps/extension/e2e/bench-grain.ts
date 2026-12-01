@@ -5,14 +5,14 @@
  * (`createSDKStream` over the package's SDK client), timed from the moment each request is issued, with the first listed model at its lowest
  * effort. Runs outside the browser, so its requests are counted here.
  */
-import { createMemoryCredentialStore } from "@open-semantic-zoom/chatgpt/credential-store"
-import { listModels } from "@open-semantic-zoom/chatgpt/models"
-import { createSDK } from "@open-semantic-zoom/chatgpt/sdk"
-import { createSession } from "@open-semantic-zoom/chatgpt/session"
-import type { Block } from "@open-semantic-zoom/outline/block"
-import { renderOutlineInput } from "@open-semantic-zoom/outline/outline-prompt"
-import { SHARED_CONTEXT } from "@open-semantic-zoom/outline/prompt-context"
-import { pageMovementTarget } from "@open-semantic-zoom/outline/windows"
+import { createMemoryCredentialStore } from "@semantic-explorer/chatgpt/credential-store"
+import { listModels } from "@semantic-explorer/chatgpt/models"
+import { createSDK } from "@semantic-explorer/chatgpt/sdk"
+import { createSession } from "@semantic-explorer/chatgpt/session"
+import type { Block } from "@semantic-explorer/outline/block"
+import { renderOutlineInput } from "@semantic-explorer/outline/outline-prompt"
+import { SHARED_CONTEXT } from "@semantic-explorer/outline/prompt-context"
+import { pageMovementTarget } from "@semantic-explorer/outline/windows"
 
 import { createSDKStream } from "../src/pipeline/sdk-stream"
 import { inSequence } from "./browser"

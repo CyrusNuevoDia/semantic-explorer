@@ -6,7 +6,7 @@
  * builds a message object by hand. Everything in this module except the send functions is free of
  * `chrome` access, so tests and the content script can import it without an extension context.
  */
-import type { Block } from "@open-semantic-zoom/outline/block"
+import type { Block } from "@semantic-explorer/outline/block"
 
 /** Path of the built content script inside the extension, as `chrome.scripting` expects it. */
 export const CONTENT_SCRIPT_FILE = "src/content/main.js"

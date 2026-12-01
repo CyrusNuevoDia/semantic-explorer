@@ -1,10 +1,10 @@
-# Open Semantic Zoom
+# Semantic Explorer
 
-Reading a long web page forces a choice: read everything from top to bottom, or skim and miss the structure. Open Semantic Zoom (shown in Chrome as **Semantic Explorer**) turns any web page into an interactive outline in Chrome's side panel so you can see the whole page at a glance, zoom into the sections you care about, or zoom out to find related pages.
+Reading a long web page forces a choice: read everything from top to bottom, or skim and miss the structure. **Semantic Explorer** turns any web page into an interactive outline in Chrome's side panel so you can see the whole page at a glance, zoom into the sections you care about, or zoom out to find related pages.
 
 An OpenAI model writes the outline using your own ChatGPT plan through Sign in with ChatGPT. You don't configure an API key, and the project runs no server.
 
-Open Semantic Zoom is an independent open-source project. It isn't affiliated with or endorsed by OpenAI.
+Semantic Explorer is an independent open-source project. It isn't affiliated with or endorsed by OpenAI.
 
 ## How it works
 
@@ -182,7 +182,7 @@ The extension imports both packages directly as TypeScript source, so neither pa
 | --- | --- | --- |
 | `just dev` | Rebuilds `apps/extension/dist` on every change. | None |
 | `just build` | Builds the extension once (`bun run build` without `just`). | None |
-| `just package` | Builds and writes `apps/extension/open-semantic-zoom.zip`. | None |
+| `just package` | Builds and writes `apps/extension/semantic-explorer.zip`. | None |
 | `just test` | Runs unit tests across all workspaces (`bun run test`). | None |
 | `just typecheck` | Typechecks every workspace (`bun run typecheck`). | None |
 | `just fmt` | Runs `ultracite fix` (`oxfmt` and `oxlint`). | None |
@@ -196,7 +196,7 @@ To run browser tests, install Playwright's Chromium once from `apps/extension`:
 mise exec -- bunx playwright install chromium
 ```
 
-Without a saved terminal sign-in, `just e2e` runs the offline suites only. To include live-model suites or run `just bench`, sign in from `apps/extension` (this saves the session to `~/.config/open-semantic-zoom/store.json`):
+Without a saved terminal sign-in, `just e2e` runs the offline suites only. To include live-model suites or run `just bench`, sign in from `apps/extension` (this saves the session to `~/.config/semantic-explorer/store.json`):
 
 ```sh
 mise exec -- bun e2e/sign-in.ts

@@ -11,9 +11,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import { COMPACT_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/compact-prompt"
-import { EXPLORE_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/explore-prompt"
-import { GIST_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/gist-prompt"
+import { COMPACT_TASK_INSTRUCTIONS } from "@semantic-explorer/outline/compact-prompt"
+import { EXPLORE_TASK_INSTRUCTIONS } from "@semantic-explorer/outline/explore-prompt"
+import { GIST_TASK_INSTRUCTIONS } from "@semantic-explorer/outline/gist-prompt"
 import type { Page } from "playwright"
 
 import type { ExtensionBrowser } from "./browser"
