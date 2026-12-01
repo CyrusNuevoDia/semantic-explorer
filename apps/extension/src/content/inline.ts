@@ -42,9 +42,17 @@ import {
 import type { Extraction } from "./extract"
 import { flashHighlight } from "./highlight"
 import type { Hidden, Span } from "./inline-hide"
-import { hideSpan, pinRanges, restoreHidden, revealHidden } from "./inline-hide"
+import {
+  HIDDEN_ATTRIBUTE,
+  hideSpan,
+  pinRanges,
+  restoreHidden,
+  revealHidden,
+  startNodeOf,
+  suspendWraps,
+} from "./inline-hide"
 import { VIEW_ATTRIBUTE, adoptInlineStyles, dropInlineStyles } from "./inline-style"
-import { scrollToTarget } from "./scroll"
+import { scrollContainerOf, scrollToTarget } from "./scroll"
 import type { ScrollTarget } from "./walk"
 
 const INLINE = "data-osz-inline"
@@ -78,6 +86,8 @@ type ItemView = {
   readonly text: Text
   /** Whether its explore bullets are open, as the last snapshot said. */
   open: boolean
+  /** Its explore request's status, as the last snapshot said. */
+  status: InlineExplore["status"]
   /** A point's source blocks; `undefined` for an explore bullet. */
   range: { readonly start: number; readonly end: number } | undefined
   link: HTMLAnchorElement | undefined
@@ -107,6 +117,7 @@ type SectionView = {
   revealed: boolean
   /** Whether its points are open, as the last snapshot said. */
   open: boolean
+  pointsStatus: InlineSection["pointsStatus"]
 }
 
 /** One item of a list as the snapshot gives it. */
@@ -119,7 +130,8 @@ type Entry = {
 
 /** What inline view needs from the content script around it. */
 export type InlineDeps = {
-  readonly emit: (intent: InlineIntent) => void
+  /** Sends `intent` about the view of the extraction `fingerprint`. */
+  readonly emit: (intent: InlineIntent, fingerprint: string) => void
   /** Inline view moved what the reader sees: scroll sync must take its stand-ins again. */
   readonly changed: () => void
   /** Extracts the page as it is now (inline view is off at that moment) and makes it current. */
@@ -308,6 +320,7 @@ const newItem = (entry: Entry, depth: number): ItemView => {
     link: undefined,
     open: false,
     path: entry.path,
+    status: "idle",
     range: entry.range,
     text,
   }
@@ -393,8 +406,16 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
   let restore: HTMLParagraphElement | undefined
   let repairs: number[] = []
   let gotos = 0
-  let anchoring = true
+  /** What the page had in our root attribute before inline view went on, to put back. */
+  let rootBefore: string | null = null
+  /** Where the reader's place is kept by hand; decided once per showing. */
+  let box: { readonly manual: Element | undefined } | undefined
+  /** While our own DOM changes run: puts the extraction's ranges back on their nodes. */
+  let repin: (() => void) | undefined
   let frame: number | undefined
+
+  /** The fingerprint of the extraction the view on the page shows. */
+  const shown = (): string => snapshot?.fingerprint ?? ""
 
   const ordered = (): SectionView[] => [...views.values()].toSorted((a, b) => a.start - b.start)
 
@@ -484,10 +505,14 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
 
   // ---- Observer: the page undoing inline view ----
 
+  // A heading the page took out of its frame leaves the frame connected but empty.
+  const isWhole = (view: SectionView): boolean => contains(view.frame, view.heading)
+
   const isBroken = (): boolean =>
     (restore !== undefined && views.size > 0 && !isConnected(restore)) ||
     ordered().some(
       (view) =>
+        !isWhole(view) ||
         nodesOf(view).some((node) => !isConnected(node)) ||
         view.hidden.tops.some((top) => !isConnected(top))
     )
@@ -503,8 +528,8 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
       end("unstable")
       return
     }
-    const originalsThere = ordered().every((view) =>
-      view.hidden.tops.every((top) => isConnected(top))
+    const originalsThere = ordered().every(
+      (view) => isWhole(view) && view.hidden.tops.every((top) => isConnected(top))
     )
     if (originalsThere) {
       // Only our own nodes went: put them back.
@@ -523,7 +548,8 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     const fresh = deps.reextract()
     if (kept === undefined || fresh.fingerprint !== kept.fingerprint) {
       finish()
-      deps.emit({ kind: "off", reason: "replaced" })
+      // Said about the view that ended, which the panel knows by the old fingerprint.
+      deps.emit({ kind: "off", reason: "replaced" }, kept?.fingerprint ?? fresh.fingerprint)
       return
     }
     build(kept, fresh)
@@ -541,9 +567,11 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
   // hear us.
   const mutate = (change: () => void): void => {
     const unpin = pinRanges(targets)
+    repin = unpin
     try {
       change()
     } finally {
+      repin = undefined
       unpin()
       observer.takeRecords()
     }
@@ -609,6 +637,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     const node = explore.get(item.path)
     const open = node?.open ?? false
     item.open = open
+    item.status = node?.status ?? "idle"
     setExpanded(item.caret, open)
     if (node === undefined || !open) {
       item.children?.ul.remove()
@@ -633,6 +662,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     setText(view.gistText, section.gist)
     setOwn(view.gist, STATUS, section.gistStatus)
     view.open = section.open
+    view.pointsStatus = section.pointsStatus
     setExpanded(view.caret, section.open)
     if (!section.open) {
       view.points?.ul.remove()
@@ -723,6 +753,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
       hidden,
       points: undefined,
       open: false,
+      pointsStatus: "idle",
       revealed: false,
       start: section.start,
       toggle,
@@ -744,6 +775,9 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
   const respan = (view: SectionView, span: Span): boolean => {
     unplace(view)
     restoreHidden(view.hidden)
+    // Unwrapping moved text nodes, which collapses the ranges on them; the new span is read from
+    // those ranges, so they go back on their nodes first.
+    repin?.()
     const hidden = hideSpan(span)
     if (hidden === undefined) {
       views.delete(view.start)
@@ -760,6 +794,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
   const takeDownView = (view: SectionView): void => {
     unplace(view)
     restoreHidden(view.hidden)
+    repin?.()
     views.delete(view.start)
   }
 
@@ -829,10 +864,18 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     })
   }
 
+  const putRootBack = (root: Element): void => {
+    if (rootBefore === null) {
+      removeAttribute(root, VIEW_ATTRIBUTE)
+    } else {
+      setAttribute(root, VIEW_ATTRIBUTE, rootBefore)
+    }
+  }
+
   const finish = (): void => {
     const root: HTMLElement | null = rootOf(document)
     if (root !== null) {
-      removeAttribute(root, VIEW_ATTRIBUTE)
+      putRootBack(root)
     }
     dropInlineStyles()
     observer.disconnect()
@@ -857,7 +900,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
       pageTop() > 0
         ? lastAbove(sections.length, (index) => {
             const view = sections[index]
-            return view === undefined ? 0 : rectOf(view.frame).top
+            return view === undefined ? 0 : rectOf(view.heading).top
           })
         : -1
     const back = sections[at]
@@ -873,8 +916,9 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
   }
 
   const end = (reason: "user" | "replaced" | "unstable"): void => {
+    const fingerprint = shown()
     off()
-    deps.emit({ kind: "off", reason })
+    deps.emit({ kind: "off", reason }, fingerprint)
   }
 
   const build = (next: InlineSnapshot, extraction: Extraction): boolean => {
@@ -888,24 +932,47 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     return moved
   }
 
+  // The container the outline scrolls in, when it does not keep the reader's place by itself
+  // (scroll anchoring turned off there); found once the first section is on the page.
+  const anchorBox = (): Element | undefined => {
+    if (box !== undefined) {
+      return box.manual
+    }
+    const [first] = ordered()
+    if (first === undefined) {
+      return undefined
+    }
+    const container = scrollContainerOf(first.heading)
+    const isRoot = container === scroller() || container === rootOf(document)
+    const isNative = isRoot
+      ? hasNativeAnchoring()
+      : getComputedStyle(container).overflowAnchor !== "none"
+    box = { manual: isNative ? undefined : container }
+    return box.manual
+  }
+
+  // Holds the reader's place across an update: by the first section heading at or below the
+  // container's top edge, or, reading the last section, by its heading above that edge.
   const heldPlace = (): (() => void) | undefined => {
-    const page = scroller()
+    const container = anchorBox()
+    if (container === undefined || scrollTopOf(container) === 0) {
+      return undefined
+    }
+    const edge = container === scroller() ? 0 : rectOf(container).top
     const sections = ordered()
-    const anchor =
-      sections[
-        lastAbove(sections.length, (index) => {
-          const view = sections[index]
-          return view === undefined ? 0 : rectOf(view.frame).top
-        }) + 1
-      ]?.frame
-    if (page === null || anchor === undefined || pageTop() === 0) {
+    const above = lastAbove(sections.length, (index) => {
+      const view = sections[index]
+      return view === undefined ? 0 : rectOf(view.heading).top - edge
+    })
+    const anchor = (sections[above + 1] ?? sections[above])?.heading
+    if (anchor === undefined) {
       return undefined
     }
     const before = rectOf(anchor).top
     return () => {
       const moved = rectOf(anchor).top - before
       if (moved !== 0 && isConnected(anchor)) {
-        page.scrollTop = scrollTopOf(page) + moved
+        container.scrollTop = scrollTopOf(container) + moved
       }
     }
   }
@@ -932,16 +999,15 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     if (turningOn) {
       on = true
       repairs = []
-      anchoring = hasNativeAnchoring()
+      box = undefined
       if (root !== null) {
+        rootBefore = attributeOf(root, VIEW_ATTRIBUTE)
         setAttribute(root, VIEW_ATTRIBUTE, "on")
       }
-      const watched: Element | null = bodyOf(document) ?? root
-      if (watched !== null) {
-        observer.observe(watched, { childList: true, subtree: true })
-      }
+      // The whole document, so a page that replaces its body is noticed too.
+      observer.observe(document, { childList: true, subtree: true })
     }
-    const held = turningOn || anchoring ? undefined : heldPlace()
+    const held = turningOn ? undefined : heldPlace()
     let moved = false
     try {
       moved = build(next, extraction)
@@ -955,7 +1021,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     }
     held?.()
     if (at >= 0) {
-      scrollToElement(viewAt(at + 1)?.frame)
+      scrollToElement(viewAt(at + 1)?.heading)
     }
     if (moved || turningOn) {
       deps.changed()
@@ -987,11 +1053,18 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
         (view.points !== undefined && contains(view.points.ul, control))
     )
 
+  // Where a point's source shows once revealed: its first block outside the section's own
+  // heading, which stays hidden, or the outline's heading when the point is that heading alone.
+  const sourceOf = (view: SectionView, start: number, last: number): ScrollTarget => {
+    const leads = view.hidden.tops.filter((top) => attributeOf(top, HIDDEN_ATTRIBUTE) === "lead")
+    const visible = targets
+      .slice(start - 1, last)
+      .find((target) => !leads.some((lead) => contains(lead, startNodeOf(target))))
+    return visible ?? view.heading
+  }
+
   const goTo = (view: SectionView, start: number, last: number): void => {
-    const target = targets[start - 1]
-    if (target === undefined) {
-      return
-    }
+    const target = sourceOf(view, start, last)
     reveal(view, true)
     gotos += 1
     const mine = gotos
@@ -1010,17 +1083,27 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
 
   const bindSection = (view: SectionView): void => {
     controls.set(view.caret, () => {
+      // Open points that failed: the arrow, as the error says, asks again.
+      if (view.open && view.pointsStatus === "error") {
+        deps.emit({ kind: "retry-points", start: view.start }, shown())
+        return
+      }
       markPending(view.caret, view.open)
-      deps.emit({ kind: "toggle-section", start: view.start })
+      deps.emit({ kind: "toggle-section", start: view.start }, shown())
     })
     controls.set(view.toggle, () => reveal(view, !view.revealed))
   }
 
   const bindItem = (item: ItemView): void => {
     controls.set(item.caret, () => {
-      markPending(item.caret, item.open)
+      // An open node whose search failed is asked again, which `explore` does for a failed node.
+      const isRetry = item.open && item.status === "error"
+      markPending(item.caret, item.open && !isRetry)
       deps.emit(
-        item.open ? { kind: "collapse", path: item.path } : { kind: "explore", path: item.path }
+        item.open && !isRetry
+          ? { kind: "collapse", path: item.path }
+          : { kind: "explore", path: item.path },
+        shown()
       )
     })
     controls.set(item.label, () => {
@@ -1091,14 +1174,18 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     const root: HTMLElement | null = rootOf(document)
     const page = scroller()
     const before = page === null ? 0 : scrollTopOf(page)
+    const keepRanges = pinRanges(targets)
     for (const view of views.values()) {
       unplace(view)
     }
+    // Loose text goes back into its own parent for the read, as the page has it.
+    const rewraps = ordered().map((view) => suspendWraps(view.hidden))
+    keepRanges()
     if (restore !== undefined) {
       detach(restore)
     }
     if (root !== null) {
-      removeAttribute(root, VIEW_ATTRIBUTE)
+      putRootBack(root)
     }
     let result: Extraction | undefined
     try {
@@ -1106,6 +1193,9 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
     } finally {
       const during = page === null ? 0 : scrollTopOf(page)
       const unpin = pinRanges(result === undefined ? targets : [...targets, ...result.targets])
+      for (const rewrap of rewraps) {
+        rewrap()
+      }
       if (root !== null) {
         setAttribute(root, VIEW_ATTRIBUTE, "on")
       }
@@ -1135,7 +1225,7 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
         return target
       }
       const isLead = index === view.start && leadOf(blocks, all, index) !== undefined
-      return view.revealed && !isLead ? target : view.frame
+      return view.revealed && !isLead ? target : view.heading
     })
   }
 
@@ -1146,11 +1236,11 @@ export const createInlineView = (deps: InlineDeps): InlineView => {
       return { first: all[start - 1], highlighted }
     }
     if (start === view.start && !view.revealed) {
-      return { first: view.frame, highlighted: [view.heading] }
+      return { first: view.heading, highlighted: [view.heading] }
     }
     reveal(view, true)
     const isHeading = start === view.start && leadOf(blocks, all, start) !== undefined
-    return isHeading ? { first: view.frame, highlighted } : { first: all[start - 1], highlighted }
+    return isHeading ? { first: view.heading, highlighted } : { first: all[start - 1], highlighted }
   }
 
   return { active: () => on, apply, measure, off, scrollPlan, standIns }

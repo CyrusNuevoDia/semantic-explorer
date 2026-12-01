@@ -70,8 +70,9 @@ describe.skipIf(live === null)("inline view through the panel (live)", () => {
     async () => {
       const { page, tabId } = await openTab(browser, new URL("essay.html", server.baseURL).href)
       const original = await bodyHTML(page)
-      // No cache, so every run makes the same requests and the counts below are exact.
-      const panel = await outlineFromToolbar(browser, tabId, "&cache=0")
+      // No cache, so every run makes the same requests and the counts below are exact; the Inline
+      // toggle is behind the `inline=1` switch.
+      const panel = await outlineFromToolbar(browser, tabId, "&cache=0&inline=1")
       const rows = await readMovementRows(panel)
       expect(rows.length).toBeGreaterThanOrEqual(2)
 

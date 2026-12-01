@@ -17,11 +17,18 @@ import type {
   ScrollToResponse,
   ViewportBlockEvent,
 } from "../messages"
-import { INLINE_PORT, contentFailure, isContentRequest } from "../messages"
+import {
+  INLINE_PORT,
+  PROTOCOL_VERSION,
+  contentFailure,
+  isContentRequest,
+  isContentRequestType,
+} from "../messages"
 import { attributeOf, isConnected, rootOf, titleOf } from "./dom"
 import type { Extraction } from "./extract"
 import { extractMainContent } from "./extract"
 import { MAX_HIGHLIGHTED, flashHighlight } from "./highlight"
+import { imageIdentity } from "./images"
 import { createInlineView } from "./inline"
 import { readPicture } from "./picture"
 import { scrollToTarget } from "./scroll"
@@ -42,6 +49,12 @@ const emit = async (event: ContentEvent): Promise<void> => {
 const isOrphaned = (): boolean => {
   const id: string | undefined = chrome.runtime.id
   return id === undefined
+}
+
+const emitIntent = (intent: InlineIntent, fingerprint: string): void => {
+  if (!isOrphaned()) {
+    void emit({ fingerprint, intent, type: "content/inline-intent" })
+  }
 }
 
 const install = (): void => {
@@ -75,12 +88,6 @@ const install = (): void => {
     }
   }
 
-  const emitIntent = (intent: InlineIntent): void => {
-    if (!isOrphaned() && extraction !== undefined) {
-      void emit({ fingerprint: extraction.fingerprint, intent, type: "content/inline-intent" })
-    }
-  }
-
   const inline = createInlineView({
     changed: () => startSync(),
     emit: emitIntent,
@@ -96,7 +103,7 @@ const install = (): void => {
     // The page now holds other content than the outline inline view shows.
     if (inline.active() && extraction.fingerprint !== previous) {
       inline.off()
-      emitIntent({ kind: "off", reason: "replaced" })
+      emitIntent({ kind: "off", reason: "replaced" }, previous ?? "")
     }
     startSync()
     // lib.dom types the root element as always present, but a page can remove it.
@@ -162,8 +169,11 @@ const install = (): void => {
     if (picture === undefined) {
       return { ok: false, reason: "not-image" }
     }
-    // The page may have re-rendered the figure since it was extracted.
-    return isConnected(picture) ? await readPicture(picture) : { ok: false, reason: "stale" }
+    // The page may have re-rendered the figure since it was extracted, or put another picture in
+    // the same element: those pixels are not the block's.
+    const isSame =
+      isConnected(picture) && imageIdentity(picture) === extraction.identities[request.index - 1]
+    return isSame ? await readPicture(picture) : { ok: false, reason: "stale" }
   }
 
   const setSync = (enabled: boolean): ContentResponseMap["content/scroll-sync"] => {
@@ -184,7 +194,7 @@ const install = (): void => {
   const respond = (request: ContentRequest): ContentReply | Promise<ContentReply> => {
     switch (request.type) {
       case "content/ping": {
-        return { installId }
+        return { installId, protocol: PROTOCOL_VERSION }
       }
       case "content/extract": {
         return extract()
@@ -237,6 +247,10 @@ const install = (): void => {
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!isContentRequest(message)) {
+      // A request of ours with bad fields gets a failure, so the sender does not wait on it.
+      if (isContentRequestType(message)) {
+        sendResponse(contentFailure("Malformed request"))
+      }
       return false
     }
     // Returning true keeps the channel open for the asynchronous reply (Chrome 120 has no
@@ -247,9 +261,13 @@ const install = (): void => {
 }
 
 // executeScript may run this file again in the same isolated world. The first injection's listener
-// and index map must survive, so a later injection does nothing when a listener is already there.
-// This relies on this script being the only runtime.onMessage listener in the extension's
-// isolated world of the page.
-if (!chrome.runtime.onMessage.hasListeners()) {
+// and index map must survive, so a later injection of the same protocol does nothing. The version
+// is kept on the isolated world's global, which only this extension's scripts share. A script of
+// an older build (no version there) cannot be removed, but a newer one installs beside it and is
+// the only one that understands the newer requests.
+const INSTALLED = "openSemanticZoomProtocol"
+const installedProtocol = Number(Object.getOwnPropertyDescriptor(globalThis, INSTALLED)?.value ?? 0)
+if (installedProtocol < PROTOCOL_VERSION) {
+  Object.defineProperty(globalThis, INSTALLED, { configurable: true, value: PROTOCOL_VERSION })
   install()
 }

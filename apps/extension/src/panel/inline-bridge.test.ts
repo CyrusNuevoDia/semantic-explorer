@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import type { Block } from "@open-semantic-zoom/outline/block"
 
-import type { ContentEvent, InlineIntent, InlineSnapshot } from "../messages"
+import type { ContentEvent, InlineIntent, InlineResponse, InlineSnapshot } from "../messages"
 import type { InlineActions, InlineTransport } from "./inline-bridge"
 import { inlineSnapshot, mountInlineBridge } from "./inline-bridge"
 import type { MovementRow } from "./outline-rows"
@@ -47,7 +47,7 @@ type Recorder = {
   readonly disconnected: number[]
   /** Runs what the bridge scheduled for the next frame. */
   readonly frame: () => Promise<void>
-  readonly deliver: (event: ContentEvent) => void
+  readonly deliver: (event: ContentEvent, tabId?: number) => void
 }
 
 const recorder = (): Recorder => {
@@ -90,10 +90,17 @@ const recorder = (): Recorder => {
     disconnected,
     frame,
     hidden,
-    deliver: (event) => listener?.(event, 7),
+    deliver: (event, tabId = 7) => listener?.(event, tabId),
     shown,
     transport,
   }
+}
+
+// Runs frames until follow-up sends, which are scheduled only once a reply settles, have gone.
+const settle = async (page: Recorder): Promise<void> => {
+  await page.frame()
+  await page.frame()
+  await page.frame()
 }
 
 const intentEvent = (intent: InlineIntent, fingerprint = FINGERPRINT): ContentEvent => ({
@@ -107,6 +114,7 @@ const recordingActions = (store: PanelStore) => {
   const actions: InlineActions = {
     collapse: (path) => calls.push(`collapse ${path}`),
     explore: (path) => calls.push(`explore ${path}`),
+    retryCompact: (start) => calls.push(`retry ${start}`),
     setView: (view) => {
       calls.push(`view ${view}`)
       store.setState({ view })
@@ -253,6 +261,7 @@ test("intents from the page become store actions, and only for the page on scree
   page.deliver(intentEvent({ kind: "collapse", path: "5/0.0" }))
   page.deliver(intentEvent({ kind: "toggle-section", start: 1 }, "another-page"))
   page.deliver(intentEvent({ kind: "off", reason: "replaced" }, "another-page"))
+  page.deliver(intentEvent({ kind: "off", reason: "replaced" }))
   expect(calls).toEqual(["toggle 5", "explore 5/0.1", "collapse 5/0.0", "view sidebar"])
   // The page restored itself, so the bridge does not ask it to.
   expect(page.hidden).toEqual([])
@@ -291,5 +300,80 @@ test("a page that cannot show the snapshot sends the view back to the sidebar", 
   const unmount = mountInlineBridge(store, actions, transport)
   await page.frame()
   expect(calls).toEqual(["view sidebar"])
+  unmount()
+})
+
+test("a late reply for another tab, or an Off from an earlier page, leaves the current view", async () => {
+  const store = createPanelStore()
+  const page = recorder()
+  const { actions, calls } = recordingActions(store)
+  const replies: ((reply: InlineResponse) => void)[] = []
+  const transport: InlineTransport = {
+    ...page.transport,
+    show: () => {
+      const { promise, resolve } = Promise.withResolvers<InlineResponse>()
+      replies.push(resolve)
+      return promise
+    },
+  }
+  pageWith(store, [row(1, 12)])
+  store.setState({ view: "inline" })
+  const unmount = mountInlineBridge(store, actions, transport)
+  await settle(page)
+  // The reader moves to another tab and turns inline view on there before tab 7 answers.
+  store.setState({ tabId: 8 })
+  await settle(page)
+  replies[0]?.({ ok: false, reason: "stale" })
+  await settle(page)
+  expect(calls).toEqual([])
+  expect(store.getState().view).toBe("inline")
+
+  // Tab 8's page changes; an Off about the page it showed before is not about this one.
+  replies[1]?.({ durationMs: 1, ok: true })
+  await settle(page)
+  calls.length = 0
+  store.setState({
+    page: { blocks, fingerprint: "b-2-3", state: "extracted", title: "T", url: "https://a.b/2" },
+  })
+  await settle(page)
+  replies[2]?.({ durationMs: 1, ok: true })
+  await settle(page)
+  page.deliver(intentEvent({ kind: "off", reason: "replaced" }), 8)
+  expect(calls).toEqual([])
+  page.deliver(intentEvent({ kind: "off", reason: "user" }, "b-2-3"), 8)
+  expect(calls).toEqual(["view sidebar"])
+  unmount()
+})
+
+test("a bridge unmounted before its first frame sends nothing", async () => {
+  const store = createPanelStore()
+  const page = recorder()
+  const { actions } = recordingActions(store)
+  pageWith(store, [row(1, 12)])
+  store.setState({ view: "inline" })
+  const unmount = mountInlineBridge(store, actions, page.transport)
+  unmount()
+  await page.frame()
+  expect(page.shown).toEqual([])
+  expect(page.disconnected).toEqual([])
+})
+
+test("a failed section's arrow retries its points, only while they have failed", async () => {
+  const store = createPanelStore()
+  const page = recorder()
+  const { actions, calls } = recordingActions(store)
+  openSectionState(store)
+  const unmount = mountInlineBridge(store, actions, page.transport)
+  await page.frame()
+  page.deliver(intentEvent({ kind: "retry-points", start: 5 }))
+  expect(calls).toEqual([])
+  const compact = store.getState().compact.get(5)
+  if (compact !== undefined) {
+    store.setState({ compact: new Map([[5, { ...compact, status: "error" }]]) })
+  }
+  await page.frame()
+  page.deliver(intentEvent({ kind: "retry-points", start: 5 }))
+  page.deliver(intentEvent({ kind: "retry-points", start: 1 }))
+  expect(calls).toEqual(["retry 5"])
   unmount()
 })

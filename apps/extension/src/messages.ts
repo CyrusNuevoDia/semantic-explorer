@@ -135,8 +135,14 @@ export type ContentRequest =
   | InlineRequest
   | InlineOffRequest
 
+/**
+ * The protocol version the content script speaks. A script from an older build answers a ping
+ * without it, or with a lower number, and is injected again.
+ */
+export const PROTOCOL_VERSION = 2
+
 /** Reply to {@link PingRequest}. `installId` stays the same across repeated injections. */
-export type PingResponse = { readonly installId: string }
+export type PingResponse = { readonly installId: string; readonly protocol: number }
 
 /** Reply to {@link ExtractRequest}. `blocks` is empty when the page has no extractable text. */
 export type ExtractResponse = {
@@ -240,6 +246,8 @@ export type ViewportBlockEvent = {
  */
 export type InlineIntent =
   | { readonly kind: "toggle-section"; readonly start: number }
+  /** The section's points failed and the reader asked again. */
+  | { readonly kind: "retry-points"; readonly start: number }
   | { readonly kind: "explore"; readonly path: string }
   | { readonly kind: "collapse"; readonly path: string }
   | { readonly kind: "off"; readonly reason: "user" | "replaced" | "unstable" }
@@ -414,6 +422,23 @@ const isInlineRequest = (value: unknown): value is InlineRequest =>
   "snapshot" in value &&
   isInlineSnapshot(value.snapshot)
 
+const REQUEST_TYPES: ReadonlySet<string> = new Set([
+  "content/ping",
+  "content/extract",
+  "content/scroll-to",
+  "content/scroll-sync",
+  "content/image",
+  "content/inline",
+  "content/inline-off",
+])
+
+/**
+ * True when `value` claims to be a content request by its type, well formed or not. The content
+ * script answers a malformed one with a {@link ContentFailure} rather than leaving it unanswered.
+ */
+export const isContentRequestType = (value: unknown): value is { readonly type: string } =>
+  hasType(value) && REQUEST_TYPES.has(value.type)
+
 /** True when `value` is a well-formed {@link ContentRequest}. The content script's boundary check. */
 export const isContentRequest = (value: unknown): value is ContentRequest =>
   hasType(value) &&
@@ -439,7 +464,8 @@ const isInlineIntent = (value: unknown): value is InlineIntent => {
     return false
   }
   switch (value.kind) {
-    case "toggle-section": {
+    case "toggle-section":
+    case "retry-points": {
       return "start" in value && isBlockIndex(value.start)
     }
     case "explore":
@@ -462,6 +488,125 @@ const isInlineIntentEvent = (value: unknown): value is InlineIntentEvent =>
   "intent" in value &&
   isString(value.fingerprint) &&
   isInlineIntent(value.intent)
+
+const isNumber = (value: unknown): value is number => typeof value === "number"
+
+const isBlock = (value: unknown): value is Block =>
+  isObject(value) &&
+  "index" in value &&
+  "kind" in value &&
+  "level" in value &&
+  "text" in value &&
+  isBlockIndex(value.index) &&
+  isString(value.kind) &&
+  isNumber(value.level) &&
+  isString(value.text)
+
+const isExtractResponse = (value: unknown): value is ExtractResponse =>
+  isObject(value) &&
+  "blocks" in value &&
+  "url" in value &&
+  "title" in value &&
+  "lang" in value &&
+  "fingerprint" in value &&
+  "durationMs" in value &&
+  Array.isArray(value.blocks) &&
+  value.blocks.every((block) => isBlock(block)) &&
+  isString(value.url) &&
+  isString(value.title) &&
+  isString(value.lang) &&
+  isString(value.fingerprint) &&
+  isNumber(value.durationMs)
+
+// `{ ok: false, reason }` with one of `reasons`, or what `isOk` accepts.
+const isOutcome = (
+  value: unknown,
+  reasons: readonly string[],
+  isOk: () => boolean
+): value is { readonly ok: boolean } => {
+  if (!isObject(value) || !("ok" in value)) {
+    return false
+  }
+  if (value.ok === false) {
+    return "reason" in value && isString(value.reason) && reasons.includes(value.reason)
+  }
+  return value.ok === true && isOk()
+}
+
+const isRect = (value: unknown): value is ViewportRect =>
+  isObject(value) &&
+  "top" in value &&
+  "left" in value &&
+  "width" in value &&
+  "height" in value &&
+  isNumber(value.top) &&
+  isNumber(value.left) &&
+  isNumber(value.width) &&
+  isNumber(value.height)
+
+/** True when `reply` has the form of the reply to `request`. */
+export const isReplyTo = <R extends ContentRequest>(
+  request: R,
+  reply: unknown
+): reply is ContentResponse<R> => {
+  if (!isObject(reply)) {
+    return false
+  }
+  switch (request.type) {
+    case "content/ping": {
+      return (
+        "installId" in reply &&
+        "protocol" in reply &&
+        isString(reply.installId) &&
+        reply.protocol === PROTOCOL_VERSION
+      )
+    }
+    case "content/extract": {
+      return isExtractResponse(reply)
+    }
+    case "content/scroll-to": {
+      return isOutcome(
+        reply,
+        ["not-extracted", "stale", "out-of-range"],
+        () => "rect" in reply && "viewport" in reply && isRect(reply.rect)
+      )
+    }
+    case "content/scroll-sync": {
+      return "enabled" in reply && typeof reply.enabled === "boolean"
+    }
+    case "content/image": {
+      return isOutcome(
+        reply,
+        ["not-extracted", "stale", "out-of-range", "not-image", "not-loaded", "tainted"],
+        () =>
+          "dataURL" in reply &&
+          "width" in reply &&
+          "height" in reply &&
+          isString(reply.dataURL) &&
+          isNumber(reply.width) &&
+          isNumber(reply.height)
+      )
+    }
+    case "content/inline": {
+      return isOutcome(
+        reply,
+        ["not-extracted", "stale"],
+        () => "durationMs" in reply && isNumber(reply.durationMs)
+      )
+    }
+    case "content/inline-off": {
+      return (
+        "wasOn" in reply &&
+        "durationMs" in reply &&
+        typeof reply.wasOn === "boolean" &&
+        isNumber(reply.durationMs)
+      )
+    }
+    default: {
+      return false
+    }
+  }
+}
 
 /** Builds the {@link ContentFailure} for a request whose handling threw with `message`. */
 export const contentFailure = (message: string): ContentFailure => ({ failed: true, message })
@@ -494,13 +639,13 @@ export const sendToContent = async <R extends ContentRequest>(
   tabId: number,
   request: R
 ): Promise<ContentResponse<R>> => {
-  const reply = await chrome.tabs.sendMessage<R, ContentResponse<R> | ContentFailure>(
-    tabId,
-    request,
-    { frameId: 0 }
-  )
+  const reply: unknown = await chrome.tabs.sendMessage(tabId, request, { frameId: 0 })
   if (isContentFailure(reply)) {
     throw new Error(reply.message)
+  }
+  // The page holds the other end: whatever answered is checked before anyone relies on it.
+  if (!isReplyTo(request, reply)) {
+    throw new Error(`The content script gave a malformed reply to ${request.type}`)
   }
   return reply
 }

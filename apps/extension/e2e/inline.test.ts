@@ -19,6 +19,7 @@ import type {
 import {
   INLINE_PORT,
   extractRequest,
+  imageRequest,
   inlineOffRequest,
   inlineRequest,
   isContentEvent,
@@ -39,7 +40,14 @@ import type { FixtureServer } from "./fixture-server"
 import { startFixtureServer } from "./fixture-server"
 
 const FIXTURES = ["essay", "wikipedia", "docs", "legacy", "inline/tides"] as const
-type Fixture = (typeof FIXTURES)[number] | "inline/linked" | "inline/shadowed" | "inline/runs"
+type Fixture =
+  | (typeof FIXTURES)[number]
+  | "inline/linked"
+  | "inline/shadowed"
+  | "inline/runs"
+  | "edge/images"
+  | "inline/first-child"
+  | "inline/pane"
 
 type Opened = { readonly page: Page; readonly tabId: number; readonly extraction: ExtractResponse }
 
@@ -215,13 +223,24 @@ const runsSections = (extraction: ExtractResponse): InlineSection[] =>
   }))
 
 // The text of the fixture's loose paragraphs that the reader can see.
+// The second section's points failed.
+const secondFailed = (sections: InlineSection[]) =>
+  sections.map((section, position) =>
+    position === 1 ? { ...section, pointsStatus: "error" as const } : section
+  )
+
 const logText = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const log = document.querySelector(".log")
     const seen: string[] = []
     const walker = document.createTreeWalker(log ?? document.body, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      if (node.parentElement?.checkVisibility() === true) {
+      // A revealed wrapper is display: contents, which has no box of its own to check.
+      let holder = node.parentElement
+      while (holder?.localName === "osz-text" && holder.dataset.oszInlineHidden === "shown") {
+        holder = holder.parentElement
+      }
+      if (holder?.checkVisibility() === true) {
         seen.push(node.textContent ?? "")
       }
     }
@@ -898,5 +917,194 @@ describe("inline view against a hostile or busy page", () => {
       scrollToRequest(4, 4, extraction.fingerprint)
     )
     expect(reply.ok).toBe(true)
+  })
+
+  test("the arrow of a failed section or explore node asks again", async () => {
+    const fixture = await open("essay")
+    const { page, extraction } = fixture
+    const starts = sectionStarts(extraction.blocks)
+    const pointPath = `${starts[1]}/0.0`
+    await show(
+      fixture,
+      snapshotOf(extraction, {
+        explore: [{ bullets: [], open: true, path: pointPath, status: "error" }],
+        open: [1],
+        sections: secondFailed,
+      })
+    )
+    await page.locator(`${SECTION} [data-osz-inline-action="toggle"]`).nth(1).click()
+    await page
+      .locator(`[data-osz-path="${pointPath}"] > [data-osz-inline-action="explore"]`)
+      .click()
+    await page.waitForTimeout(200)
+    expect(await intents()).toEqual([
+      { kind: "retry-points", start: starts[1] ?? 0 },
+      { kind: "explore", path: pointPath },
+    ])
+  })
+
+  test("a malformed inline request is answered with a failure, not left waiting", async () => {
+    const fixture = await open("essay")
+    const reply: unknown = await browser.worker.evaluate(
+      ([id]) =>
+        chrome.tabs.sendMessage(
+          id,
+          { snapshot: { seq: 1 }, type: "content/inline" },
+          { frameId: 0 }
+        ),
+      [fixture.tabId] as const
+    )
+    expect(reply).toEqual({ failed: true, message: "Malformed request" })
+    expect(await count(fixture.page, "[data-osz-inline]")).toBe(0)
+  })
+})
+
+describe("content protocol", () => {
+  test("an image request for a picture the page has since swapped is stale", async () => {
+    const fixture = await open("edge/images")
+    const { page, tabId, extraction } = fixture
+    const chart = extraction.blocks.find(
+      (block) => block.kind === "image" && block.text.startsWith("Figure 1")
+    )
+    expect(chart).toBeDefined()
+    const index = chart?.index ?? 1
+    await page.evaluate(() =>
+      document.querySelector<HTMLImageElement>("#figure-chart img")?.decode()
+    )
+    const before = await sendToTab(
+      browser.worker,
+      tabId,
+      imageRequest(index, extraction.fingerprint)
+    )
+    expect(before.ok).toBe(true)
+    // The same element, another picture, as a single-page app reuses its <img>.
+    await page.evaluate(async () => {
+      const image = document.querySelector<HTMLImageElement>("#figure-chart img")
+      if (image !== null) {
+        image.src = "wide.svg"
+        await image.decode()
+      }
+    })
+    const after = await sendToTab(
+      browser.worker,
+      tabId,
+      imageRequest(index, extraction.fingerprint)
+    )
+    expect(after).toEqual({ ok: false, reason: "stale" })
+  })
+})
+
+describe("pages that replace what inline view stands on", () => {
+  test("a body replaced with the same content is outlined again, and with other content ends it", async () => {
+    const fixture = await open("inline/tides")
+    const { page, extraction } = fixture
+    const original = await page.evaluate(() => document.body.innerHTML)
+    await show(fixture, snapshotOf(extraction))
+    const sections = await count(page, SECTION)
+    const replaceBody = (html: string) =>
+      page.evaluate((inner) => {
+        const body = document.createElement("body")
+        body.innerHTML = inner
+        document.body = body
+      }, html)
+    await replaceBody(original)
+    await page.waitForFunction(
+      (expected) => document.querySelectorAll('[data-osz-inline="section"]').length === expected,
+      sections
+    )
+    expect(await count(page, "[data-osz-inline-hidden]")).toBeGreaterThan(0)
+    await replaceBody(
+      "<main><h2>Something else</h2><p>Entirely different text fills the page now, long enough to be its content by any measure at all.</p></main>"
+    )
+    await page.waitForFunction(() => !("oszInlineView" in document.documentElement.dataset))
+    await page.waitForTimeout(100)
+    expect(await intents()).toContainEqual({ kind: "off", reason: "replaced" })
+  })
+
+  test("a heading the page takes out of its frame comes back", async () => {
+    const fixture = await open("wikipedia")
+    const { page } = fixture
+    await show(fixture, snapshotOf(fixture.extraction))
+    const framed = await count(page, `[data-osz-inline="frame"] > ${SECTION}`)
+    expect(framed).toBeGreaterThan(0)
+    await page.evaluate(
+      (query) => document.querySelector(`[data-osz-inline="frame"] > ${query}`)?.remove(),
+      SECTION
+    )
+    await page.waitForFunction(
+      ([query, expected]) =>
+        document.querySelectorAll(`[data-osz-inline="frame"] > ${query}`).length === expected,
+      [SECTION, framed] as const
+    )
+  })
+
+  test("measuring sees the page's own child order, so :first-child rules apply as untouched", async () => {
+    const fixture = await open("inline/first-child")
+    const { page, tabId, extraction } = fixture
+    expect(extraction.blocks.some((block) => block.text.startsWith("This paragraph is"))).toBe(
+      false
+    )
+    await show(fixture, snapshotOf(extraction))
+    expect(await count(page, "osz-text")).toBeGreaterThan(0)
+    const during = await extract(tabId)
+    expect(during.fingerprint).toBe(extraction.fingerprint)
+    expect(during.blocks).toEqual(extraction.blocks)
+    expect("oszInlineView" in (await page.evaluate(() => document.documentElement.dataset))).toBe(
+      true
+    )
+  })
+
+  test("with anchoring off, the reader's place holds in the last section and in a scrolling pane", async () => {
+    const wikipedia = await open("wikipedia")
+    await wikipedia.page.addStyleTag({ content: "html, body { overflow-anchor: none; }" })
+    await show(wikipedia, snapshotOf(wikipedia.extraction))
+    const lastTop = () =>
+      wikipedia.page.evaluate(
+        (query) => [...document.querySelectorAll(query)].at(-1)?.getBoundingClientRect().top ?? 0,
+        SECTION
+      )
+    await wikipedia.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const lastBefore = await lastTop()
+    expect(lastBefore).toBeLessThan(0)
+    await show(wikipedia, snapshotOf(wikipedia.extraction, { open: [0, 1], points: 3 }))
+    expect(Math.abs((await lastTop()) - lastBefore)).toBeLessThanOrEqual(2)
+
+    const pane = await open("inline/pane")
+    await show(pane, snapshotOf(pane.extraction))
+    // Short enough that the outline scrolls in it.
+    await pane.page.addStyleTag({ content: ".pane { height: 200px !important; }" })
+    const thirdTop = () =>
+      pane.page.evaluate(
+        (query) => document.querySelectorAll(query)[3]?.getBoundingClientRect().top ?? 0,
+        SECTION
+      )
+    await pane.page.evaluate(
+      (query) => document.querySelectorAll(query)[3]?.scrollIntoView(),
+      SECTION
+    )
+    const paneBefore = await thirdTop()
+    expect(
+      await pane.page.evaluate(() => document.querySelector(".pane")?.scrollTop ?? 0)
+    ).toBeGreaterThan(0)
+    await show(pane, snapshotOf(pane.extraction, { open: [0, 1], points: 3 }))
+    expect(Math.abs((await thirdTop()) - paneBefore)).toBeLessThanOrEqual(2)
+  })
+
+  test("values the page itself put in our attributes come back after Off", async () => {
+    const fixture = await open("inline/tides")
+    const { page, tabId, extraction } = fixture
+    await page.evaluate(() => {
+      document.documentElement.dataset.oszInlineView = "theirs"
+      const paragraph = document.querySelector<HTMLElement>("#harbours p")
+      if (paragraph !== null) {
+        paragraph.dataset.oszInlineHidden = "theirs"
+      }
+    })
+    const before = await bodyHTML(page)
+    await show(fixture, snapshotOf(extraction))
+    expect(await page.evaluate(() => document.documentElement.dataset.oszInlineView)).toBe("on")
+    await sendToTab(browser.worker, tabId, inlineOffRequest())
+    expect(await bodyHTML(page)).toBe(before)
+    expect(await page.evaluate(() => document.documentElement.dataset.oszInlineView)).toBe("theirs")
   })
 })

@@ -30,6 +30,8 @@ export type Extraction = {
   readonly blocks: readonly Block[]
   readonly targets: readonly ScrollTarget[]
   readonly images: readonly (HTMLImageElement | undefined)[]
+  /** What identified each image block's picture when it was extracted; "" for other blocks. */
+  readonly identities: readonly string[]
   readonly fingerprint: string
   readonly durationMs: number
 }
@@ -481,5 +483,12 @@ export const extractMainContent = (document: Document): Extraction => {
       ? { blocks: [], identities: [], images: [], targets: [] }
       : extractRelaxing(body, titleHeader(document))
   const fingerprint = fingerprintBlocks(blocks, identities)
-  return { blocks, durationMs: performance.now() - started, fingerprint, images, targets }
+  return {
+    blocks,
+    durationMs: performance.now() - started,
+    fingerprint,
+    identities,
+    images,
+    targets,
+  }
 }

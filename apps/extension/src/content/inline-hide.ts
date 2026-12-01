@@ -37,6 +37,8 @@ export type Hidden = {
   readonly anchor: Node
   /** The node its gist and points go in front of; `anchor` when they follow the heading. */
   readonly body: Node
+  /** The value the page itself had put in our attribute on a hidden element, to put back. */
+  readonly previous: ReadonlyMap<Element, string>
 }
 
 const NON_SPACE = /\S/u
@@ -78,7 +80,7 @@ const onlyIgnorable = (from: Node | null, step: (node: Node) => Node | null): bo
   return true
 }
 
-const startNodeOf = (target: ScrollTarget): Node => {
+export const startNodeOf = (target: ScrollTarget): Node => {
   if (target instanceof Element) {
     return target
   }
@@ -188,14 +190,35 @@ export type Span = {
   readonly neighbours: readonly ScrollTarget[]
 }
 
-// The outermost node among `tops` that holds where `target` starts.
-const topOf = (tops: ReadonlySet<Node>, target: ScrollTarget): Node | undefined => {
-  for (let node: Node | null = startNodeOf(target); node !== null; node = parentNodeOf(node)) {
+// The outermost node among `tops` that holds `inner`.
+const topHolding = (tops: ReadonlySet<Node>, inner: Node): Node | undefined => {
+  for (let node: Node | null = inner; node !== null; node = parentNodeOf(node)) {
     if (tops.has(node)) {
       return node
     }
   }
   return undefined
+}
+
+// The outermost node among `tops` that holds where `target` starts.
+const topOf = (tops: ReadonlySet<Node>, target: ScrollTarget): Node | undefined =>
+  topHolding(tops, startNodeOf(target))
+
+// Every one of `nodes` that a block's range runs through: a paragraph of loose text with an
+// `<em>` in it is three outer nodes, and all three are the block.
+const holdingBlocks = (nodes: readonly Node[], blocks: readonly ScrollTarget[]): Set<Node> => {
+  const set = new Set(nodes)
+  const holding = new Set<Node>()
+  for (const target of blocks) {
+    const from = topOf(set, target)
+    const to = topHolding(set, endNodeOf(target))
+    const first = from === undefined ? -1 : nodes.indexOf(from)
+    const last = to === undefined ? first : nodes.indexOf(to)
+    for (const node of nodes.slice(Math.max(first, 0), first < 0 ? 0 : last + 1)) {
+      holding.add(node)
+    }
+  }
+  return holding
 }
 
 // Which of `nodes` to hide: those that hold a block, and what lies between two of those under
@@ -241,39 +264,38 @@ export const hideSpan = (span: Span): Hidden | undefined => {
   const last = widen(endNode, first, outside, nextSiblingOf)
   const nodes = topsBetween(first, last)
   const set = new Set(nodes)
-  const holding = new Set<Node>()
-  for (const target of span.blocks) {
-    const top = topOf(set, target)
-    if (top !== undefined) {
-      holding.add(top)
-    }
-  }
+  const holding = holdingBlocks(nodes, span.blocks)
   const bodyTop = span.body > 0 ? topOf(set, span.blocks[span.body] ?? firstBlock) : undefined
   const hide = toHide(nodes, holding)
   const tops: Element[] = []
   const wraps: Element[] = []
+  const previous = new Map<Element, string>()
   const anchor = hoisted(first)
   try {
-    hideAll(nodes, hide, span, tops, wraps)
+    hideAll({ hide, nodes, previous, span, tops, wraps })
   } catch (error) {
     // Nothing half done stays on the page.
-    restoreHidden({ anchor, body: anchor, tops, wraps })
+    restoreHidden({ anchor, body: anchor, previous, tops, wraps })
     throw error
   }
   const anchorAfter = hoisted(outerOf(first, wraps))
   const body =
     bodyTop === undefined || bodyTop === first ? anchorAfter : hoisted(outerOf(bodyTop, wraps))
-  return { anchor: anchorAfter, body, tops, wraps }
+  return { anchor: anchorAfter, body, previous, tops, wraps }
 }
 
 // Marks or wraps each of `nodes` that `hide` says to, recording each change as it is made.
-const hideAll = (
-  nodes: readonly Node[],
-  hide: readonly boolean[],
-  span: Span,
-  tops: Element[],
-  wraps: Element[]
-): void => {
+/** What `hideAll` reads, and the lists it records each change in as it makes it. */
+type Hiding = {
+  readonly nodes: readonly Node[]
+  readonly hide: readonly boolean[]
+  readonly span: Span
+  readonly tops: Element[]
+  readonly wraps: Element[]
+  readonly previous: Map<Element, string>
+}
+
+const hideAll = ({ hide, nodes, previous, span, tops, wraps }: Hiding): void => {
   for (const [position, node] of nodes.entries()) {
     const element = node instanceof Element ? node : undefined
     const hidden = hide[position] === true ? (element ?? wrap(node)) : undefined
@@ -286,6 +308,10 @@ const hideAll = (
       tops.push(hidden)
       if (element === undefined) {
         wraps.push(hidden)
+      }
+      const prior = attributeOf(hidden, HIDDEN_ATTRIBUTE)
+      if (prior !== null) {
+        previous.set(hidden, prior)
       }
       setAttribute(hidden, HIDDEN_ATTRIBUTE, isLead ? "lead" : "")
     }
@@ -305,7 +331,10 @@ export const revealHidden = (hidden: Hidden, revealed: boolean): void => {
 export const restoreHidden = (hidden: Hidden): void => {
   const wraps = new Set(hidden.wraps)
   for (const top of hidden.tops) {
-    if (!wraps.has(top)) {
+    const prior = hidden.previous.get(top)
+    if (prior !== undefined) {
+      setAttribute(top, HIDDEN_ATTRIBUTE, prior)
+    } else if (!wraps.has(top)) {
       removeAttribute(top, HIDDEN_ATTRIBUTE)
     }
   }
@@ -319,6 +348,38 @@ export const restoreHidden = (hidden: Hidden): void => {
       }
     }
     detach(wrapper)
+  }
+}
+
+/**
+ * Takes the section's wrappers out of the page for a moment, their text back where it was, and
+ * returns a function that wraps it again in the same wrappers. A wrapper is an element, so while
+ * it is there it changes what `:first-child` and `> p + p` match in the page's CSS.
+ */
+export const suspendWraps = (hidden: Hidden): (() => void) => {
+  const suspended = hidden.wraps.flatMap((wrapper) => {
+    const parent = parentNodeOf(wrapper)
+    const children = [...childNodesOf(wrapper)]
+    if (parent === null) {
+      return []
+    }
+    for (const child of children) {
+      insertBefore(parent, child, wrapper)
+    }
+    detach(wrapper)
+    return [{ children, parent, wrapper }]
+  })
+  return () => {
+    for (const { children, parent, wrapper } of suspended) {
+      const [first] = children
+      const at = first === undefined ? null : first
+      if (at === null || parentNodeOf(at) === parent) {
+        insertBefore(parent, wrapper, at)
+        for (const child of children) {
+          insertBefore(wrapper, child, null)
+        }
+      }
+    }
   }
 }
 

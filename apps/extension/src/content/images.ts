@@ -5,6 +5,7 @@
 import { attributeOf, baseURIOf, closest, query, rectOf } from "./dom"
 import type { Rules } from "./dom-rules"
 import { isExcludedInline, wordsNamed } from "./dom-rules"
+import { firstSrcsetURL } from "./srcset"
 
 /**
  * What an image is to the extractor: "content" becomes a block of its own; "label" is too small
@@ -34,7 +35,6 @@ const FURNITURE = new Set([
   "sprite",
 ])
 const IMAGE_FILE = /\.(?:avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/iu
-const SRCSET_BREAK = /[\s,]+/u
 
 const isDecorative = (image: HTMLImageElement): boolean => {
   const role = attributeOf(image, "role")
@@ -61,7 +61,7 @@ const absolute = (value: string | null): string => {
 }
 
 const firstCandidate = (srcset: string | null): string =>
-  absolute(srcset?.trim().split(SRCSET_BREAK)[0] ?? null)
+  absolute(srcset === null ? null : firstSrcsetURL(srcset))
 
 const isPlaceholder = (url: string): boolean => url.startsWith("data:") && url.length < MIN_DATA_URL
 

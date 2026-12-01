@@ -19,7 +19,10 @@ import { pointPath } from "./explore-path"
 import type { PanelState, PanelStore } from "./store"
 
 /** The actions inline view asks for. */
-export type InlineActions = Pick<PanelActions, "collapse" | "explore" | "setView" | "toggle">
+export type InlineActions = Pick<
+  PanelActions,
+  "collapse" | "explore" | "retryCompact" | "setView" | "toggle"
+>
 
 /** How the bridge reaches the page. The default is the extension's messaging. */
 export type InlineTransport = {
@@ -153,6 +156,12 @@ const isAllowed = (snapshot: InlineSnapshot, intent: InlineIntent): boolean => {
     case "toggle-section": {
       return snapshot.sections.some((section) => section.start === intent.start)
     }
+    case "retry-points": {
+      return snapshot.sections.some(
+        (section) =>
+          section.start === intent.start && section.open && section.pointsStatus === "error"
+      )
+    }
     case "explore": {
       const node = snapshot.explore.find((each) => each.path === intent.path)
       const isClosed = node === undefined || !node.open || node.status === "error"
@@ -174,6 +183,10 @@ const intentFor = (actions: InlineActions, intent: InlineIntent): void => {
   switch (intent.kind) {
     case "toggle-section": {
       actions.toggle(intent.start)
+      break
+    }
+    case "retry-points": {
+      actions.retryCompact(intent.start)
       break
     }
     case "explore": {
@@ -212,6 +225,12 @@ export const mountInlineBridge = (
   let inFlight = false
   let again = false
   let seq = 0
+  /**
+   * Which showing of inline view is current. Every start and stop makes a new one, so a reply,
+   * or a follow-up send, that belongs to an earlier one (another tab, another page) changes nothing.
+   */
+  let session = 0
+  let disposed = false
 
   const fail = (): void => {
     if (store.getState().view === "inline") {
@@ -219,25 +238,31 @@ export const mountInlineBridge = (
     }
   }
 
+  // The page has gone back to how it was: by our request, or on its own.
+  const forget = (): void => {
+    port?.disconnect()
+    port = undefined
+    shownIn = null
+    sent = undefined
+    lastShown = undefined
+    session += 1
+  }
+
   const stop = (): void => {
     if (shownIn === null) {
       return
     }
-    port?.disconnect()
-    port = undefined
     void transport.hide(shownIn).catch(() => {
       // The tab is gone or no longer has the content script: there is nothing to restore.
     })
-    shownIn = null
-    sent = undefined
-    lastShown = undefined
+    forget()
   }
 
   const send = async (): Promise<void> => {
     scheduled = false
     const state = store.getState()
     const { tabId } = state
-    if (!isShowing(state) || tabId === null) {
+    if (disposed || !isShowing(state) || tabId === null) {
       return
     }
     if (inFlight) {
@@ -255,27 +280,32 @@ export const mountInlineBridge = (
       shownIn = tabId
       port = transport.connect(tabId)
     }
+    const mine = session
     sent = sourceOf(state)
     lastShown = snapshot
     inFlight = true
+    let shown = false
     try {
       const reply = await transport.show(tabId, snapshot)
-      if (!reply.ok) {
-        fail()
-      }
+      shown = reply.ok
     } catch {
+      shown = false
+    }
+    inFlight = false
+    if (disposed) {
+      return
+    }
+    if (!shown && mine === session) {
       fail()
-    } finally {
-      inFlight = false
-      if (again) {
-        again = false
-        request()
-      }
+    }
+    if (again) {
+      again = false
+      request()
     }
   }
 
   const request = (): void => {
-    if (!scheduled) {
+    if (!scheduled && !disposed) {
       scheduled = true
       transport.schedule(() => {
         void send()
@@ -284,8 +314,11 @@ export const mountInlineBridge = (
   }
 
   const update = (state: PanelState): void => {
-    if (!isShowing(state)) {
+    // Another tab, or nothing to show: the page that was showing goes back to how it was.
+    if (!isShowing(state) || (shownIn !== null && shownIn !== state.tabId)) {
       stop()
+    }
+    if (!isShowing(state)) {
       return
     }
     const source = sourceOf(state)
@@ -301,16 +334,19 @@ export const mountInlineBridge = (
   const unsubscribe = store.subscribe(update)
   const unlisten = transport.listen((event, tabId) => {
     const state = store.getState()
-    if (event.type !== "content/inline-intent" || tabId !== state.tabId) {
+    // Only about the view this panel is showing now: its tab and the page it was shown for.
+    const isShown =
+      event.type === "content/inline-intent" &&
+      tabId === shownIn &&
+      tabId === state.tabId &&
+      lastShown !== undefined &&
+      event.fingerprint === lastShown.fingerprint
+    if (!isShown) {
       return
     }
     if (event.intent.kind === "off") {
       // The page has restored itself already.
-      port?.disconnect()
-      port = undefined
-      shownIn = null
-      sent = undefined
-      lastShown = undefined
+      forget()
       intentFor(actions, event.intent)
       return
     }
@@ -318,7 +354,7 @@ export const mountInlineBridge = (
       state.view === "inline" &&
       state.page.state === "extracted" &&
       event.fingerprint === state.page.fingerprint &&
-      lastShown?.fingerprint === event.fingerprint &&
+      lastShown !== undefined &&
       isAllowed(lastShown, event.intent)
     if (isCurrent) {
       intentFor(actions, event.intent)
@@ -327,6 +363,7 @@ export const mountInlineBridge = (
   update(store.getState())
 
   return () => {
+    disposed = true
     unsubscribe()
     unlisten()
     stop()
