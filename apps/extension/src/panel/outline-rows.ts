@@ -126,7 +126,7 @@ export const applyOutlineEvents = (
         if (row !== undefined) {
           rows.set(row.start, { ...row, gist: row.gist + event.delta })
         }
-      } else {
+      } else if (event.type === "close") {
         const { gist, heading, range } = event.movement
         const { end, start } = range
         const gistStatus = gists === "separate" && gist === "" ? "streaming" : "done"

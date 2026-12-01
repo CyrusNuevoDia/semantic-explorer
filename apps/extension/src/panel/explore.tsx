@@ -4,6 +4,7 @@ import { memo, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 
+import { COPY_LINE, CopyButton, CopySpace } from "./copy"
 import { childPath, nodeDepth } from "./explore-path"
 import type { ExplorePath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
@@ -49,7 +50,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
         />
       }
     >
-      <div className={LINE}>
+      <div className={`${LINE} ${COPY_LINE}`}>
         <Dot
           action={open ? "collapse" : "explore"}
           focus={focus}
@@ -64,6 +65,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
           role="treeitem"
           tabIndex={props?.tabIndex ?? -1}
         >
+          <CopySpace />
           {text}
           {href === undefined || bullet.link === undefined ? null : (
             <>
@@ -81,6 +83,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
             </>
           )}
         </div>
+        <CopyButton id={path} />
       </div>
       <CollapsibleContent className={FOLD}>
         <ExploreBullets live={live && open} path={path} />

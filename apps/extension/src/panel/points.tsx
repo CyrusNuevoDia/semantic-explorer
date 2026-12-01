@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow"
 
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 
+import { COPY_LINE, CopyButton, CopySpace } from "./copy"
 import { ExploreBullets } from "./explore"
 import { pointPath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
@@ -63,7 +64,7 @@ const PointView = ({ arriving, index, live, part, start }: PointProps) => {
         />
       }
     >
-      <div className={LINE}>
+      <div className={`${LINE} ${COPY_LINE}`}>
         <Dot
           action={open ? "collapse" : "explore"}
           focus={focus}
@@ -81,8 +82,10 @@ const PointView = ({ arriving, index, live, part, start }: PointProps) => {
           onClick={handleClick}
           type="button"
         >
+          <CopySpace />
           {text}
         </button>
+        <CopyButton id={path} />
       </div>
       <CollapsibleContent className={FOLD}>
         <ExploreBullets live={live && open} path={path} />

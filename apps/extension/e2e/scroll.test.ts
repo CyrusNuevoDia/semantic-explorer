@@ -106,7 +106,11 @@ const scrollAway = async (entry: Outlined, index: number): Promise<void> => {
 }
 
 // Clicks `target` in the panel and waits until block `index` is on screen in the page. With
-// `edge`, the click lands at the far end of the row, past its text, instead of in the middle.
+// `edge`, the click lands near the far end of the row, past its text, instead of in the middle,
+// but left of the copy button's slot that ends the row's first line.
+// The copy button's slot at the right end of a row's first line (`CopySpace` in `copy.tsx`).
+const COPY_SLOT_PX = 24
+
 const clickAndLand = async (
   entry: Outlined,
   target: Locator,
@@ -117,7 +121,7 @@ const clickAndLand = async (
   const box = edge ? await target.boundingBox() : null
   await (box === null
     ? target.click()
-    : target.click({ position: { x: box.width - 3, y: box.height / 2 } }))
+    : target.click({ position: { x: box.width - COPY_SLOT_PX - 8, y: box.height / 2 } }))
   try {
     await until(() => landed(entry, index), Date.now() + LAND_TIMEOUT_MS)
   } catch {
