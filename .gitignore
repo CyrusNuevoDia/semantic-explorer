@@ -6,3 +6,4 @@ dist/
 !.env.example
 apps/extension/e2e/.results/
 .scratch/
+apps/extension/open-semantic-zoom.zip

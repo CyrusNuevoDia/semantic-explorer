@@ -9,6 +9,10 @@ dev:
 build:
   mise exec -- bun run build
 
+# Zip the built extension for upload to the Chrome Web Store.
+package: build
+  cd apps/extension && rm -f open-semantic-zoom.zip && cd dist && zip -qr ../open-semantic-zoom.zip .
+
 fmt:
   mise exec -- bunx ultracite fix
 

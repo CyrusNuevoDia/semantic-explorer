@@ -2,7 +2,7 @@
 
 This is the standing definition of done. Run it top to bottom against the current state of the repo; grade from what you observe, never from memory. Do not edit a condition to make it pass. If a condition mis-encodes the goal, say so and fix the specification in the open.
 
-Repo root: `/Volumes/Code/openai/open-semantic-zoom`. Run everything from there.
+Run everything from the repository root.
 
 ## What the product is
 
