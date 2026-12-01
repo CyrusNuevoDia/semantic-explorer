@@ -4,7 +4,7 @@ import { failure } from "@open-semantic-zoom/chatgpt/errors"
 import type { ExploreBullet } from "@open-semantic-zoom/outline/explore-parser"
 
 import type { CompactState } from "./compact-rows"
-import { markdownOf } from "./markdown"
+import { markdownOf, needsCopyExpansion } from "./markdown"
 import type { MovementRow } from "./outline-rows"
 import { createPanelStore } from "./store"
 import type { ExploreState, PanelState } from "./store"
@@ -187,6 +187,45 @@ describe("markdownOf", () => {
       ]),
     })
     expect(markdownOf(state, "0/0.1")).toBe("- Good design is simple.\n  - Kept before the stop.")
+  })
+})
+
+describe("needsCopyExpansion", () => {
+  const extracted = {
+    blocks: [],
+    fingerprint: "f",
+    state: "extracted" as const,
+    title: "Taste for Makers",
+    url: URL_OF_PAGE,
+  }
+
+  test("page needs expansion while unoutlined, outlining, or missing section points", () => {
+    expect(needsCopyExpansion(loaded({ page: extracted, run: { state: "none" } }), PAGE)).toBe(true)
+    expect(needsCopyExpansion(loaded({ page: extracted, run: { state: "outlining" } }), PAGE)).toBe(
+      true
+    )
+    // Section 5 has no compact points loaded yet.
+    expect(needsCopyExpansion(loaded({ page: extracted, run: { state: "ready" } }), PAGE)).toBe(
+      true
+    )
+    const allReady = loaded({
+      compact: new Map([
+        [0, points([[0, "First."]])],
+        [5, points([[5, "Second."]])],
+      ]),
+      page: extracted,
+      run: { state: "ready" },
+    })
+    expect(needsCopyExpansion(allReady, PAGE)).toBe(false)
+  })
+
+  test("section needs expansion only until its points are ready; points and trail never do", () => {
+    const state = loaded({ page: extracted, run: { state: "ready" } })
+    expect(needsCopyExpansion(state, "0")).toBe(false)
+    expect(needsCopyExpansion(state, "5")).toBe(true)
+    expect(needsCopyExpansion(state, "0/0.0")).toBe(false)
+    expect(needsCopyExpansion(state, "0/0.1/0")).toBe(false)
+    expect(needsCopyExpansion(state, trailId("https://example.com/hackers"))).toBe(false)
   })
 })
 

@@ -51,7 +51,7 @@ let spendStopped = false
 const live = await loadLiveCredentials()
 if (live === null) {
   console.log(
-    "trail: skipping. No usable ChatGPT sign-in was found; run `just sign-in` to create one."
+    "trail: skipping. No usable ChatGPT sign-in was found; run `bun e2e/sign-in.ts` from apps/extension to create one."
   )
 }
 
@@ -141,23 +141,7 @@ describe.skipIf(live === null)("page trail (live)", () => {
       panel = await outlineFromToolbar(browser, tab.tabId)
       expect(await trail()).toEqual([[urlOf("essay"), true]])
       expect(await lastTrigger()).toBe("toolbar")
-      // Regenerate sits in the top bar, and immediately to the left of the Inline toggle when
-      // that toggle is shown (only with ?inline=1).
-      const regenerate = await panel.locator('[data-osz-action="regenerate"]').boundingBox()
-      if (regenerate === null) {
-        throw new Error("Regenerate is not on screen")
-      }
-      expect(regenerate.y).toBeLessThan(80)
-      const toggle = panel.locator('[data-osz-action="inline-on"], [data-osz-action="inline-off"]')
-      const inline = (await toggle.count()) > 0 ? await toggle.boundingBox() : null
-      if (inline === null) {
-        return
-      }
-      expect(
-        Math.abs(regenerate.y + regenerate.height / 2 - (inline.y + inline.height / 2))
-      ).toBeLessThan(4)
-      expect(regenerate.x + regenerate.width).toBeLessThanOrEqual(inline.x)
-      expect(inline.x - (regenerate.x + regenerate.width)).toBeLessThan(24)
+      expect(await panel.locator('[data-osz-action="regenerate"]').count()).toBe(0)
     })
   }, 120_000)
 

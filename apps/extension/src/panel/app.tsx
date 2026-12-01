@@ -3,49 +3,34 @@ import { useRef } from "react"
 import { useShallow } from "zustand/react/shallow"
 
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 
 import { Notice, PageTitle, SignInStatusNotice } from "./notice"
 import { OutlineList } from "./outline-list"
 import { useActions, usePanel } from "./panel-context"
 import { usePlaceKeeper } from "./place-keeper"
+import { ScrollHeading } from "./scroll-heading"
 import { SettingsScreen } from "./settings-screen"
 import { panelStatus } from "./status"
-import { StopButton } from "./tree-row"
+import { StopSpinner } from "./tree-row"
 import { useAppearance } from "./use-appearance"
 
-// One line for the whole run, however many requests it is: what it is doing and how far it has
-// got once that can be counted; its Stop sits with the bar's other controls. Read from the store
-// once per frame at most. It says "writing" from the first word of the first gist, and counts
-// gists only when the number of sections is known and one has finished, so it never says 0 beside
-// a gist being typed.
-const RunStatus = () => {
-  const found = usePanel((state) => state.sectionsFound)
-  const sections = usePanel((state) => state.outline.keys.length)
-  const progress = usePanel((state) => {
-    let done = 0
-    let begun = false
-    for (const row of state.outline.rows.values()) {
-      done += row.gistStatus === "done" && row.gist !== "" ? 1 : 0
-      begun ||= row.gist !== ""
-    }
-    // One number, so the component renders only when what it shows changes.
-    return begun ? done + 1 : 0
-  })
-  const written = progress - 1
-  const counted = found && written > 0 ? ` · ${written}/${sections}` : ""
-
-  return (
-    // The spinner sits on the tree's dot column, under which the page's dot is.
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <Spinner aria-hidden="true" />
-      <output className="text-muted-foreground min-w-0 flex-1 truncate text-sm">
-        {progress === 0 ? "Finding sections" : `Writing summaries${counted}`}
-      </output>
-    </div>
-  )
-}
+// Shown in the header only before outline rows or related pages start streaming in; hovering the
+// spinner reveals the stop button in place without reflow.
+const HeaderStatus = ({
+  action,
+  label,
+  onStop,
+}: {
+  readonly action: string
+  readonly label: string
+  readonly onStop: () => void
+}) => (
+  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+    <StopSpinner action={action} onClick={onStop} />
+    <output className="text-muted-foreground min-w-0 flex-1 truncate text-sm">{label}</output>
+  </div>
+)
 
 // Inline view is hidden until it is ready to ship: its toggle is shown only when the panel is
 // opened with `?inline=1`, which the inline browser tests do. Nothing else can switch the view on.
@@ -71,17 +56,6 @@ const InlineToggle = () => {
   )
 }
 
-// For a reader who is not happy with the outline: it is written again, past the cache, and
-// replaces this one when it is done.
-const Regenerate = () => {
-  const { regenerate } = useActions()
-  return (
-    <Button data-osz-action="regenerate" onClick={regenerate} size="lg" variant="outline">
-      Regenerate
-    </Button>
-  )
-}
-
 /**
  * The panel. Its root element carries the status and the facts tests and the benchmark read:
  * which tab, which extraction, whether the cache was hit, and the most requests in flight.
@@ -103,10 +77,19 @@ export const App = () => {
   const readable = usePanel((state) => state.page.state === "extracted")
   const signedIn = usePanel((state) => state.account.state === "signed-in")
   const extracted = usePanel((state) => state.page.state === "extracted")
-  const { stop, toggleSettings } = useActions()
+  const exploringRelated = usePanel((state) => state.related.status === "searching")
+  const { stop, stopRelated, toggleSettings } = useActions()
   const content = useRef<HTMLElement>(null)
   usePlaceKeeper(content)
   useAppearance()
+  // Loading/stop is only shown before outline rows or related pages begin streaming in.
+  const loadingOutline = status === "outlining" && !hasRows
+  let headerLead = <ScrollHeading content={content} />
+  if (loadingOutline) {
+    headerLead = <HeaderStatus action="stop" label="Finding sections" onStop={stop} />
+  } else if (exploringRelated) {
+    headerLead = <HeaderStatus action="stop-related" label="Exploring…" onStop={stopRelated} />
+  }
 
   return (
     <main
@@ -122,35 +105,28 @@ export const App = () => {
       {/* The settings cover the outline without touching it: while they are shown, the outline
           keeps its place, its open nodes and its focus, and is inert. */}
       <div className="contents" inert={signedIn && settingsOpen}>
-        {/* The outline is what the panel is for, so everything else is one sticky line: the run
-            while there is one, or else the controls for the whole tree, and the control that opens
-            the settings. The side panel's own title bar names the extension, so the panel does
-            not, and a signed-out panel has no header at all. */}
+        {/* The sticky header sits above row copy buttons (`z-20` vs `z-1`) and below the settings
+            screen (`z-30`). Before rows or related pages stream it shows the loading status;
+            otherwise it shows the top-most bolded heading that has scrolled past the bar. */}
         {signedIn ? (
-          <div className="bar bg-background sticky top-0 z-10 border-b">
-            {/* A 12 px gutter, which puts the run's spinner on the tree's dot column. The controls
-                are one cluster at the right, the same whether a run is going or not. */}
-            <header className="flex min-h-12 items-center gap-1 px-3 py-1">
-              {status === "outlining" ? <RunStatus /> : null}
-              {/* Regenerate sits right before Inline, as the user placed it. */}
-              <span className="ml-auto flex items-center gap-1">
-                {status === "outlining" || status === "waiting" ? (
-                  <StopButton action="stop" onClick={stop} size="icon-lg" />
-                ) : null}
-                {status === "ready" ? <Regenerate /> : null}
+          <div className="bar bg-background/85 sticky top-0 z-20 border-b backdrop-blur-md">
+            {/* Left padding matches `<ol>`'s `px-2` so the header spinner aligns with the root dots. */}
+            <header className="flex min-h-12 items-center gap-2 py-1 pr-3 pl-2">
+              {headerLead}
+              <span className="ml-auto flex shrink-0 items-center gap-1">
                 {INLINE_VIEW && extracted ? <InlineToggle /> : null}
+                <Button
+                  aria-controls="settings"
+                  aria-expanded={settingsOpen}
+                  aria-label="Settings"
+                  data-osz-action="settings"
+                  onClick={toggleSettings}
+                  size="icon-lg"
+                  variant="ghost"
+                >
+                  <Settings2Icon />
+                </Button>
               </span>
-              <Button
-                aria-controls="settings"
-                aria-expanded={settingsOpen}
-                aria-label="Settings"
-                data-osz-action="settings"
-                onClick={toggleSettings}
-                size="icon-lg"
-                variant="ghost"
-              >
-                <Settings2Icon />
-              </Button>
             </header>
           </div>
         ) : null}

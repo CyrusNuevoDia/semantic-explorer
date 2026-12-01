@@ -57,7 +57,7 @@ button[data-osz-inline-action][aria-expanded="true"]::before { transform: rotate
 [data-osz-inline="restore"] button { font-size: 0.85em !important; }
 [data-osz-inline-status="streaming"]:empty::after,
 [data-osz-inline="gist"][data-osz-inline-status="streaming"]::after { content: "…"; opacity: 0.6; }
-[data-osz-inline-status="searching"]::before { content: "Searching the web…"; display: block; opacity: 0.6; }
+[data-osz-inline-status="searching"]::before { content: "Exploring…"; display: block; opacity: 0.6; }
 [data-osz-inline-status="error"]::before { content: "Couldn’t load this. Use the arrow to try again."; display: block; opacity: 0.6; }
 [data-osz-inline="explore-list"][data-osz-inline-depth="3"]:not([data-osz-inline-status="searching"], [data-osz-inline-status="error"])::before {
   content: "From the web";

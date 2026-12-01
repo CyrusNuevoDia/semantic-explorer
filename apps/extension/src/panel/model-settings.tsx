@@ -31,14 +31,12 @@ export const ModelSettings = () => {
     (event: ChangeEvent<HTMLSelectElement>): void => {
       saveSetting(name, event.target.value === UNSET ? null : event.target.value)
     }
-  // The server describes each tier; the default speed has no description.
-  const speed = model.serviceTiers.find((option) => option.id === tier)?.description ?? null
 
   return (
     <SettingsGroup
       footer={
         settingsSaveFailed ? (
-          <p className="text-destructive px-3 text-[0.8125rem]" role="alert">
+          <p className="text-destructive px-3.5 text-[0.8125rem]" role="alert">
             Your settings could not be saved.
           </p>
         ) : null
@@ -75,7 +73,7 @@ export const ModelSettings = () => {
           ))}
         </RowSelect>
       </SettingsRow>
-      <SettingsRow description={speed} label="Speed" labelFor="setting-speed">
+      <SettingsRow label="Speed" labelFor="setting-speed">
         <RowSelect
           data-osz-setting="tier"
           id="setting-speed"

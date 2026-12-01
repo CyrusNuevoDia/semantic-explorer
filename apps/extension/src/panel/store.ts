@@ -6,6 +6,8 @@ import { createStore } from "zustand/vanilla"
 import type { StoreApi } from "zustand/vanilla"
 
 import type { SignInStatus } from "../auth/sign-in-status"
+import { NO_USAGE } from "../pipeline/model-stream"
+import type { TokenUsage } from "../pipeline/model-stream"
 import { NO_SAVED_SETTINGS } from "../settings/settings"
 import type { SavedSettings } from "../settings/settings"
 import type { CompactState } from "./compact-rows"
@@ -97,6 +99,8 @@ export type PanelState = {
   readonly settingsSaveFailed: boolean
   /** Whether the account and settings are disclosed. */
   readonly settingsOpen: boolean
+  /** Cumulative token usage recorded for the signed-in account. */
+  readonly usage: TokenUsage
   /**
    * The tab's pages, in the order the tree shows them at its top level: pages the reader has been
    * to in this tab, and pages found beside them. Kept across the tab's navigations.
@@ -198,8 +202,20 @@ export const createPanelStore = (): PanelStore =>
     signIn: { phase: "idle" },
     tabId: null,
     trail: [],
+    usage: NO_USAGE,
   }))
 
 /** The node of the tab's current page, if the trail has one. */
 export const currentNode = (state: PanelState): PageNode | undefined =>
   state.currentURL === null ? undefined : state.trail.find((node) => node.url === state.currentURL)
+
+/**
+ * Whether an operation is running on the root page node (outlining, waiting for content, or
+ * searching for related pages), during which toggling the root node is disabled.
+ */
+export const isPageBusy = (state: PanelState): boolean =>
+  state.run.state === "outlining" ||
+  state.page.state === "extracting" ||
+  state.page.state === "waiting" ||
+  state.related.status === "searching" ||
+  state.related.status === "streaming"

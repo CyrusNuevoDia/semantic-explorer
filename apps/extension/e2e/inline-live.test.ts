@@ -1,8 +1,8 @@
 /**
  * Inline view through the real panel, with a live ChatGPT sign-in: the panel's toggle puts the
  * outline into the page, the page's carets drive the panel, and turning it off or closing the
- * panel gives the page back exactly. One essay page, one outline, one section's points and one
- * regenerate: three model requests. Explore is not clicked, since it would spend a web search.
+ * panel gives the page back exactly. One essay page, one outline and one section's points:
+ * two model requests. Explore is not clicked, since it would spend a web search.
  * Skipped without a sign-in.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
@@ -27,7 +27,6 @@ import {
   signInLive,
   until,
   useTestSpeed,
-  waitForOutline,
 } from "./panel"
 
 const live = await loadLiveCredentials()
@@ -66,7 +65,7 @@ describe.skipIf(live === null)("inline view through the panel (live)", () => {
   })
 
   test(
-    "the panel's toggle, the page's carets, regenerate, off and closing the panel",
+    "the panel's toggle, the page's carets, off and closing the panel",
     async () => {
       const { page, tabId } = await openTab(browser, new URL("essay.html", server.baseURL).href)
       const original = await bodyHTML(page)
@@ -128,18 +127,6 @@ describe.skipIf(live === null)("inline view through the panel (live)", () => {
       // Reading the page again with inline view on finds the same page, and leaves it on.
       expect(await panel.getAttribute("main", "data-osz-fingerprint")).toBe(extraction.fingerprint)
       expect(await isInline(page)).toBe(true)
-
-      // Regenerate keeps inline view: the page stays in it while the new outline streams, then
-      // shows the new outline.
-      await panel.locator('[data-osz-action="regenerate"]').click()
-      await waitForOutline(panel)
-      expect(await isInline(page)).toBe(true)
-      expect(await panel.locator('[data-osz-action="inline-off"]').count()).toBe(1)
-      const fresh = await readMovementRows(panel)
-      await soon(async () => {
-        const headings = await inlineTexts(page, `${SECTION} > [data-osz-inline-text]`)
-        return headings.join("\n") === fresh.map((row) => row.heading).join("\n")
-      })
 
       // Off from the panel gives the page back exactly.
       await panel.locator('[data-osz-action="inline-off"]').click()

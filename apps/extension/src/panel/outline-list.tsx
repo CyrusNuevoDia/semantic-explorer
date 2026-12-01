@@ -14,6 +14,7 @@ import { withInlineCode } from "./inline-text"
 import { isUnoutlined, PageNode, RelatedStatus, TrailRow } from "./page-node"
 import { useActions, usePanel, usePanelStore } from "./panel-context"
 import { Points, rangeLabel } from "./points"
+import { isPageBusy } from "./store"
 import type { PanelState } from "./store"
 import { isSection, isTrail, PAGE, trailId, trailURL } from "./tree-ids"
 import { Dot, FOCUS_WITHIN, FOLD, GIST, LINE, TreeContext, useTreeItem } from "./tree-row"
@@ -234,17 +235,19 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
     const want = new Set(wanted)
     const state = store.getState()
     // Going into a page with no outline outlines it. It is not open, so leaving it out of `want`
-    // is not a zoom out.
-    if (isUnoutlined(state)) {
-      if (want.has(PAGE)) {
-        zoomIn()
-        outlinePage()
-      }
-    } else if (want.has(PAGE) === state.pageCollapsed) {
-      if (state.pageCollapsed) {
-        zoomIn()
-      } else {
-        zoomOut()
+    // is not a zoom out. While an operation is running on the page node, ignore toggle requests.
+    if (!isPageBusy(state)) {
+      if (isUnoutlined(state)) {
+        if (want.has(PAGE)) {
+          zoomIn()
+          outlinePage()
+        }
+      } else if (want.has(PAGE) === state.pageCollapsed) {
+        if (state.pageCollapsed) {
+          zoomIn()
+        } else {
+          zoomOut()
+        }
       }
     }
     for (const start of state.expanded) {

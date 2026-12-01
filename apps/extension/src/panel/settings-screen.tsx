@@ -7,6 +7,7 @@ import { ModelSettings } from "./model-settings"
 import { useActions, usePanel } from "./panel-context"
 import { SettingsGroup } from "./settings-group"
 import { TypeSettings } from "./type-settings"
+import { UsageSettings } from "./usage-settings"
 
 /** Who is signed in, with the control to sign out. */
 const Account = () => {
@@ -18,21 +19,21 @@ const Account = () => {
 
   return (
     <SettingsGroup title="Account">
-      <div className="flex min-h-[2.75rem] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 basis-32 items-center gap-2.5">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-1 basis-32 items-center gap-3">
           <span
             aria-hidden="true"
-            className="bg-foreground/10 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium uppercase"
+            className="from-foreground/[0.09] to-foreground/[0.04] text-foreground/80 dark:from-foreground/[0.15] dark:to-foreground/[0.06] flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-b text-xs font-semibold uppercase shadow-[inset_0_0_0_1px_oklch(0_0_0/0.07)] dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.1)]"
           >
             {account.label.charAt(0)}
           </span>
-          <span className="min-w-0 truncate text-sm" data-osz-part="account">
+          <span className="min-w-0 truncate text-sm font-medium" data-osz-part="account">
             {account.label}
           </span>
         </div>
         <Button
-          // A quiet text button, its text flush with the row's edge like the pickers' chevrons.
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/15 -mr-1.5 px-2"
+          // Quiet destructive action flush with the row's trailing edge.
+          className="text-destructive/85 hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/15 -mr-1.5 h-8 px-2.5 text-[0.8125rem] font-medium"
           data-osz-action="sign-out"
           onClick={signOut}
           variant="ghost"
@@ -103,30 +104,32 @@ export const SettingsScreen = () => {
     <section
       aria-hidden={!open}
       aria-labelledby="settings-title"
-      className="bg-muted dark:bg-background fixed inset-0 z-20 overflow-y-auto overscroll-contain opacity-0 transition-[opacity,translate] duration-150 ease-out not-data-[open=true]:pointer-events-none not-data-[open=true]:translate-x-1 data-[open=true]:opacity-100 data-[open=true]:duration-200 motion-reduce:translate-x-0 motion-reduce:transition-none"
+      className="dark:bg-background fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[oklch(0.965_0_0)] opacity-0 transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] not-data-[open=true]:pointer-events-none not-data-[open=true]:translate-x-1 data-[open=true]:opacity-100 data-[open=true]:duration-200 motion-reduce:translate-x-0 motion-reduce:transition-none"
       data-open={open}
       id="settings"
       ref={screen}
     >
-      <header className="bg-muted/90 dark:bg-background/90 sticky top-0 z-10 flex min-h-12 items-center gap-1 border-b px-3 py-1 backdrop-blur">
-        <Button
-          aria-label="Back"
-          // The screen is the ghost button's hover colour, so the hover is a step darker.
-          className="hover:bg-foreground/5 dark:hover:bg-muted/50 -ml-1.5"
-          data-osz-action="settings-close"
-          onClick={toggleSettings}
-          ref={back}
-          size="icon-lg"
-          variant="ghost"
-        >
-          <ChevronLeftIcon className="size-5" />
-        </Button>
-        <h1 className="text-base font-semibold" id="settings-title">
-          Settings
-        </h1>
+      <header className="border-border/70 dark:bg-background/85 sticky top-0 z-10 border-b bg-[oklch(0.965_0_0/0.85)] backdrop-blur-md">
+        <div className="mx-auto flex min-h-12 max-w-xl items-center gap-1 px-4 py-1.5">
+          <Button
+            aria-label="Back"
+            className="hover:bg-foreground/[0.06] dark:hover:bg-muted/60 -ml-2 size-8 rounded-lg"
+            data-osz-action="settings-close"
+            onClick={toggleSettings}
+            ref={back}
+            size="icon"
+            variant="ghost"
+          >
+            <ChevronLeftIcon className="size-4.5 -translate-x-px" />
+          </Button>
+          <h1 className="text-[0.9375rem] font-semibold tracking-[-0.015em]" id="settings-title">
+            Settings
+          </h1>
+        </div>
       </header>
-      <div className="mx-auto grid max-w-xl grid-cols-1 gap-5 px-3 pt-4 pb-8">
+      <div className="mx-auto grid max-w-xl grid-cols-1 gap-6 px-4 pt-5 pb-10">
         <Account />
+        <UsageSettings />
         <ModelSettings />
         <TypeSettings />
       </div>

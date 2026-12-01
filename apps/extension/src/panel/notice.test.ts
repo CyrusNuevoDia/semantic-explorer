@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { createStore } from "zustand/vanilla"
 
 import { App } from "./app"
+import { pointPath } from "./explore-path"
 import { PanelContext } from "./panel-context"
 import { Points } from "./points"
 import { createPanelStore } from "./store"
@@ -25,9 +26,10 @@ const render = (state: Partial<PanelState>, compact = false): string => {
     explore: unused,
     openPage: unused,
     outline: unused,
-    regenerate: unused,
+    prepareCopy: unused,
     retry: unused,
     retryCompact: unused,
+    retryRelated: unused,
     saveSetting: unused,
     scrollTo: unused,
     signIn: unused,
@@ -164,17 +166,104 @@ describe("the run's status line", () => {
       sectionsFound,
     })
 
-  test("says what is visibly happening, and counts only what can be counted", () => {
-    // Headings only: sections are still being found.
-    expect(running([row(1, "", "streaming")], false)).toContain("Finding sections")
-    // A gist is being typed: it is writing, and it does not say 0 of anything.
-    const typing = running([row(1, "Half a", "streaming"), row(2, "", "streaming")], true)
-    expect(typing).toContain("Writing summaries<")
-    // The number of sections is known and one summary is finished.
-    const counted = running([row(1, "Done.", "done"), row(2, "Half", "streaming")], true)
-    expect(counted).toContain("Writing summaries · 1/2")
-    // Summaries are arriving but the sections are not all found: no count yet.
-    expect(running([row(1, "Done.", "done")], false)).toContain("Writing summaries<")
-    expect(counted).toContain('data-osz-action="stop"')
+  test("shows loading and stop only before rows start streaming in", () => {
+    const beforeRows = running([], false)
+    expect(beforeRows).toContain("Finding sections")
+    expect(beforeRows).toContain('data-osz-action="stop"')
+
+    const streaming = running([row(1, "Half a", "streaming"), row(2, "", "streaming")], true)
+    expect(streaming).not.toContain("Finding sections")
+    expect(streaming).not.toContain('data-osz-action="stop"')
+    expect(streaming).not.toContain('data-osz-action="regenerate"')
+  })
+
+  test("related pages searching shows Exploring… in the header with no skeletons, hides it while streaming, and dims inactive pages", () => {
+    const base = {
+      account,
+      currentURL: "https://example.com/a",
+      page: {
+        blocks: [],
+        fingerprint: "f",
+        state: "extracted" as const,
+        title: "Active Page",
+        url: "https://example.com/a",
+      },
+      pageCollapsed: true,
+      run: { state: "ready" as const },
+      trail: [
+        { gist: "Active gist", title: "Active Page", url: "https://example.com/a" },
+        { gist: "Other gist", related: true, title: "Other Page", url: "https://example.com/b" },
+      ],
+    }
+    const searching = render({ ...base, related: { error: null, status: "searching" } })
+    const header = /<header[^>]*>[\s\S]*?<\/header>/u.exec(searching)?.[0] ?? ""
+    expect(header).toContain("Exploring…")
+    expect(header).toContain('data-osz-action="stop-related"')
+    expect(searching).not.toContain("Finding related pages")
+    expect(searching).not.toContain('data-slot="skeleton"')
+    expect(searching).toContain('data-osz-related-status="searching"')
+    expect(searching).toContain('data-osz-current="false"')
+    expect(searching).toContain("opacity-50")
+
+    const streaming = render({ ...base, related: { error: null, status: "streaming" } })
+    expect(streaming).not.toContain("Exploring…")
+    expect(streaming).not.toContain('data-osz-action="stop-related"')
+  })
+
+  test("root page node uses a minus when open, search pluses omit the halo, explore shows Exploring…, and copy has no hover border", () => {
+    const html = render({
+      account,
+      compact: new Map([
+        [
+          1,
+          {
+            error: null,
+            parts: [
+              [
+                { range: { end: 1, start: 1 }, text: "First point" },
+                { range: { end: 2, start: 2 }, text: "Second point" },
+              ],
+            ],
+            status: "ready",
+          },
+        ],
+      ]),
+      currentURL: "https://example.com/a",
+      expanded: new Set([1]),
+      explore: new Map([[pointPath(1, 0, 0), { bullets: [], error: null, status: "searching" }]]),
+      exploring: new Set([pointPath(1, 0, 0)]),
+      outline: {
+        keys: [1],
+        open: new Map(),
+        rows: new Map([[1, row(1, "Gist", "done")]]),
+      },
+      page: {
+        blocks: [],
+        fingerprint: "f",
+        state: "extracted",
+        title: "Active Page",
+        url: "https://example.com/a",
+      },
+      run: { state: "ready" },
+      trail: [{ gist: "Active gist", title: "Active Page", url: "https://example.com/a" }],
+    })
+    const rootToggle = /<button[^>]*data-osz-action="zoom-out-page"[^>]*>[\s\S]*?<\/button>/u.exec(
+      html
+    )?.[0]
+    expect(rootToggle).toContain("lucide-minus")
+    expect(rootToggle).not.toContain("bg-muted-foreground/25")
+
+    const searchToggle = /<button[^>]*data-osz-action="explore"[^>]*>[\s\S]*?<\/button>/u.exec(
+      html
+    )?.[0]
+    expect(searchToggle).toContain("lucide-plus")
+    expect(searchToggle).not.toContain("bg-muted-foreground/25")
+
+    expect(html).toContain("Exploring…")
+    expect(html).not.toContain("Searching the web")
+
+    const copyButton = /<button[^>]*data-osz-action="copy"[^>]*>[\s\S]*?<\/button>/u.exec(html)?.[0]
+    expect(copyButton).not.toContain("hover:border-border")
+    expect(copyButton).not.toContain("hover:bg-foreground/8")
   })
 })

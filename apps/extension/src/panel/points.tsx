@@ -68,9 +68,10 @@ const PointView = ({ arriving, index, live, part, start }: PointProps) => {
         <Dot
           action={open ? "collapse" : "explore"}
           focus={focus}
+          here={here}
           label={open ? "Collapse" : "Expand"}
           open={open}
-          here={here}
+          variant="search"
         />
         {/* The range is drawn from the attribute, so the bullet's text is the point alone. */}
         <button
@@ -146,7 +147,7 @@ export const Points = ({
       {/* Until the first words come, one quiet line holds the place they will take. */}
       {waiting ? <SkeletonRow widths={["w-4/5", "w-3/5"]} /> : null}
       {status === "error" && error !== null ? (
-        <li className="py-1 pr-2 pl-6" role="none">
+        <li className="py-1 pr-2 pl-7.5" role="none">
           <ErrorNotice
             error={error}
             retry={() => retryCompact(start)}

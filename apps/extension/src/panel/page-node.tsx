@@ -10,22 +10,10 @@ import { ErrorNotice } from "./notice"
 import { pageTitle } from "./page-title"
 import { useActions, usePanel } from "./panel-context"
 import { panelStatus } from "./status"
-import { currentNode } from "./store"
+import { currentNode, isPageBusy } from "./store"
 import type { PanelState } from "./store"
 import { PAGE, trailId } from "./tree-ids"
-import {
-  ClosedDot,
-  Dot,
-  FOCUS_WITHIN,
-  FOLD,
-  GIST,
-  GROUP,
-  LINE,
-  PendingRow,
-  SkeletonRow,
-  StopButton,
-  useTreeItem,
-} from "./tree-row"
+import { ClosedDot, Dot, FOCUS_WITHIN, FOLD, GIST, GROUP, LINE, useTreeItem } from "./tree-row"
 import type { TreeItemProps } from "./tree-row"
 
 /**
@@ -100,14 +88,27 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
   const url = usePanel((state) => state.currentURL ?? "")
   const fallback = usePanel((state) => (state.page.state === "extracted" ? state.page.title : ""))
   const collapsed = usePanel((state) => state.pageCollapsed)
+  const busy = usePanel(isPageBusy)
   const first = usePanel((state) => state.outline.rows.get(state.outline.keys[0] ?? 0))
   const unoutlined = usePanel(isUnoutlined)
   const { outline, scrollTo, zoomIn, zoomOut } = useActions()
   const { focus, props } = useTreeItem(PAGE)
   const open = !(collapsed || unoutlined)
-  const handleOpenChange = (): void => (collapsed ? zoomIn() : zoomOut())
+  const handleOpenChange = (): void => {
+    if (busy) {
+      return
+    }
+    if (collapsed) {
+      zoomIn()
+    } else {
+      zoomOut()
+    }
+  }
   // The node opens with the outline, even when the reader zoomed out of it before.
   const handleOutline = (): void => {
+    if (busy) {
+      return
+    }
     focus()
     zoomIn()
     outline()
@@ -121,6 +122,7 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
 
   return (
     <Collapsible
+      disabled={busy}
       onOpenChange={handleOpenChange}
       open={open}
       render={<li data-osz-current="true" data-osz-row="page" data-osz-url={url} role="none" />}
@@ -128,13 +130,15 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
       <PageLine
         dot={
           unoutlined ? (
-            <ClosedDot action="outline" label="Expand" onClick={handleOutline} />
+            <ClosedDot action="outline" disabled={busy} label="Expand" onClick={handleOutline} />
           ) : (
             <Dot
               action={collapsed ? "zoom-in-page" : "zoom-out-page"}
+              disabled={busy}
               focus={focus}
               label={collapsed ? "Expand" : "Collapse"}
               open={open}
+              variant={open ? "search" : "dot"}
             />
           )
         }
@@ -146,7 +150,10 @@ export const PageNode = ({ children }: { readonly children: ReactNode }) => {
         url={url}
       />
       <CollapsibleContent className={FOLD}>
-        <div className={GROUP}>{children}</div>
+        {/* Matches the 6 px (`gap-1.5`) spacing between child section rows. */}
+        <div className="pt-1.5">
+          <div className={GROUP}>{children}</div>
+        </div>
       </CollapsibleContent>
     </Collapsible>
   )
@@ -167,7 +174,13 @@ const TrailRowView = ({ url }: { readonly url: string }) => {
   }
 
   return (
-    <li data-osz-current="false" data-osz-row="page" data-osz-url={url} role="none">
+    <li
+      className="opacity-50 transition-opacity duration-200 ease-in-out focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none"
+      data-osz-current="false"
+      data-osz-row="page"
+      data-osz-url={url}
+      role="none"
+    >
       <PageLine
         dot={<ClosedDot action="open-page" label="Expand" onClick={handleOpen} />}
         gist={node.gist}
@@ -186,43 +199,39 @@ export const TrailRow = memo(TrailRowView)
 
 /**
  * How the search for the pages beside the current one stands, right after its node, where they
- * will appear: lines holding their place and what is happening, or why it failed. Finding them
- * takes ten seconds or more, so the search says so from the click, and can be stopped, until the
- * first page arrives; from then on the pages arriving are the news, and nothing else is shown.
+ * will appear: why it stopped or failed. While searching, the header shows "Exploring…"; the
+ * status element still stays in the DOM (hidden when empty) so tests can observe transitions.
  */
 export const RelatedStatus = () => {
   const status = usePanel((state) => state.related.status)
   const error = usePanel((state) => state.related.error)
-  const { stopRelated, zoomOut } = useActions()
+  const { retryRelated } = useActions()
   // Only a search that was started shows: a page with no session to run one stays idle.
   if (status === "idle") {
     return null
   }
+  const cancelled = error?.kind === "cancelled"
+  const failed = status === "error" && error !== null && !cancelled
 
   return (
-    <li role="none">
+    <li className={cancelled || failed ? undefined : "hidden"} role="none">
       <ul className="flex flex-col gap-1.5" data-osz-related-status={status} role="none">
-        {/* Until the first page arrives, lines hold the place the pages will take. */}
-        {status === "searching" ? (
-          <>
-            <PendingRow action={<StopButton action="stop-related" onClick={stopRelated} />}>
-              Finding related pages…
-            </PendingRow>
-            <SkeletonRow widths={["w-1/2", "w-4/5"]} />
-            <SkeletonRow widths={["w-2/5", "w-3/4"]} />
-          </>
-        ) : null}
-        {error?.kind === "cancelled" ? (
-          <li className="text-muted-foreground flex items-center gap-2 py-0.5 pl-6" role="none">
+        {cancelled ? (
+          <li className="text-muted-foreground flex items-center gap-2 py-0.5 pl-7.5" role="none">
             <span className="min-w-0 flex-1">Stopped</span>
-            <Button data-osz-action="retry-related" onClick={zoomOut} size="sm" variant="ghost">
+            <Button
+              data-osz-action="retry-related"
+              onClick={retryRelated}
+              size="sm"
+              variant="ghost"
+            >
               Search again
             </Button>
           </li>
         ) : null}
-        {status === "error" && error !== null && error.kind !== "cancelled" ? (
-          <li className="py-1 pr-2 pl-6" role="none">
-            <ErrorNotice error={error} retry={zoomOut} retryAction="retry-related" />
+        {failed ? (
+          <li className="py-1 pr-2 pl-7.5" role="none">
+            <ErrorNotice error={error} retry={retryRelated} retryAction="retry-related" />
           </li>
         ) : null}
       </ul>

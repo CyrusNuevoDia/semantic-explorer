@@ -8,6 +8,7 @@ import type { ChatGPTError } from "@open-semantic-zoom/chatgpt/errors"
 import type { Model } from "@open-semantic-zoom/chatgpt/models"
 import { createSDK } from "@open-semantic-zoom/chatgpt/sdk"
 import type { SessionStatus } from "@open-semantic-zoom/chatgpt/session"
+import { preferArxivHTML } from "@open-semantic-zoom/outline/arxiv-url"
 import type { RelatedPage } from "@open-semantic-zoom/outline/related-parser"
 import { DEFAULT_WINDOW_PLAN } from "@open-semantic-zoom/outline/windows"
 
@@ -30,6 +31,8 @@ import type { ExtractResponse } from "../messages"
 import { MAX_CONCURRENT_EXPLORES } from "../pipeline/explore-bullet"
 import { IMAGE_DEADLINE_MS } from "../pipeline/image-loader"
 import { createLimiter } from "../pipeline/limiter"
+import { NO_USAGE } from "../pipeline/model-stream"
+import type { ModelStream, TokenUsage } from "../pipeline/model-stream"
 import { STREAM_IDLE_MS } from "../pipeline/parsed-call"
 import { createSDKStream } from "../pipeline/sdk-stream"
 import { resolveSettings } from "../settings/settings"
@@ -40,6 +43,7 @@ import {
   savedSettingsRecord,
   writeSetting,
 } from "../settings/settings-storage"
+import { recordUsage, tokensOf, usageRecord } from "../settings/usage-storage"
 import { localArea, sessionArea } from "../storage/areas"
 import { createBrowserScheduler } from "./browser-scheduler"
 import type { ExplorePath } from "./explore-path"
@@ -51,11 +55,12 @@ import { awaitPage, readPage, showsPDF } from "./page-source"
 import type { PageRead } from "./page-source"
 import { pageTitle } from "./page-title"
 import { errorActions } from "./status"
-import { currentNode, NO_PAGE } from "./store"
+import { currentNode, isPageBusy, NO_PAGE } from "./store"
 import type { AccountState, PanelState, PanelStore, View, WaitReason } from "./store"
 import type { Switches } from "./switches"
 import { arriveAt, nodeAt, nodeURL, redirect } from "./trail"
 import { trailStorage } from "./trail-storage"
+import { isSection, PAGE } from "./tree-ids"
 
 /** What the panel's controls can ask for. None of them throws or returns anything. */
 export type PanelActions = {
@@ -67,8 +72,6 @@ export type PanelActions = {
   readonly signOut: () => void
   /** Outlines the page in the target tab. */
   readonly outline: () => void
-  /** Outlines the page again, past the cached outline, and replaces it when the new one is done. */
-  readonly regenerate: () => void
   /**
    * Stops the outline run under way, keeping what has arrived; or, while a click's outline waits
    * for the page's content, stops waiting and shows the page as it is.
@@ -80,6 +83,11 @@ export type PanelActions = {
   readonly toggleSettings: () => void
   /** Opens one section's points, asking for them the first time, or closes them. */
   readonly toggle: (start: number) => void
+  /**
+   * Expands and loads any unloaded outline sections and points under `id` to cover the original
+   * article (without running web searches), resolving true once ready to copy or false if aborted.
+   */
+  readonly prepareCopy: (id: string) => Promise<boolean>
   /** Scrolls the page to blocks `start`..`end`. */
   readonly scrollTo: (start: number, end: number) => void
   readonly saveSetting: (name: keyof SavedSettings, value: string | null) => void
@@ -101,12 +109,14 @@ export type PanelActions = {
   readonly stopExplore: (path: ExplorePath) => void
   /**
    * Collapses the page's own node to show the pages beside it, asking the model (with web search)
-   * the first time, or again when the last request failed. The only thing that asks for them.
+   * the first time only, when no related page results exist yet.
    */
   readonly zoomOut: () => void
+  /** Retries a failed or stopped related-pages search. */
+  readonly retryRelated: () => void
   /**
    * Cancels the search for the pages beside this one. It ends as an error of kind `cancelled`,
-   * the pages found so far stay in the trail, and zooming out again searches again.
+   * the pages found so far stay in the trail.
    */
   readonly stopRelated: () => void
   /** Expands the page's node again, keeping the pages found. */
@@ -124,16 +134,14 @@ type Click = {
 // How to prepare the page in the target tab.
 /**
  * What asked for a page to be prepared, as `osz:run-start` reports it: a click on the toolbar, on
- * Outline, on a page node, on Regenerate or on Retry, or nothing (a navigation, a tab switch).
+ * Outline, on a page node or on Retry, or nothing (a navigation, a tab switch).
  */
-type Trigger = "toolbar" | "outline" | "open-page" | "regenerate" | "retry" | "none"
+type Trigger = "toolbar" | "outline" | "open-page" | "retry" | "none"
 
 type Preparation = {
   readonly trigger: Trigger
   /** Outline the page if it has no cached outline. */
   readonly run: boolean
-  /** Outline it even if it has one. The cached outline stays until the new one replaces it. */
-  readonly fresh: boolean
   /** The toolbar click that asked for this, when one did. */
   readonly click: Click | null
   /**
@@ -287,7 +295,7 @@ type KeptView = { readonly view: View; readonly fingerprint: string | null }
 const viewAfterRead = (kept: KeptView, read: PageRead): View =>
   read.readable && read.extraction.fingerprint === kept.fingerprint ? kept.view : NO_PAGE.view
 
-const NOTHING_ASKED = { click: null, fresh: false, run: false, trigger: "none" } as const
+const NOTHING_ASKED = { click: null, run: false, trigger: "none" } as const
 
 // The part of a URL that names the page, without what only names a state of it.
 // The query is part of it: `?id=2` is another page that happens to share a path with `?id=1`.
@@ -352,6 +360,29 @@ const activeTabOf = async (windowId: number): Promise<number | null> => {
   return tab?.id ?? null
 }
 
+// Forwards every event from `stream`, reporting the usage of any completed response.
+const observeUsage = (stream: ModelStream, onUsage: (usage: TokenUsage) => void): ModelStream =>
+  async function* observed(request, signal, onSent) {
+    for await (const event of stream(request, signal, onSent)) {
+      if (event.type === "done") {
+        onUsage(event.usage)
+      }
+      yield event
+    }
+  }
+
+const isSectionSettled = (state: PanelState, start: number): boolean => {
+  const shown = state.outline.rows.get(start)
+  if (shown === undefined) {
+    return true
+  }
+  const status = state.compact.get(start)?.status
+  if (status === "ready" || status === "error") {
+    return true
+  }
+  return !shown.final && state.run.state !== "outlining"
+}
+
 /**
  * Starts the panel: loads what it needs, begins following its tab, and returns the actions for
  * its controls. Call once.
@@ -375,6 +406,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     : null
   const settingsRecord = savedSettingsRecord(localArea)
   const modelsRecord = modelListRecord(localArea)
+  const usageRec = usageRecord(localArea)
   const plan =
     switches.windows === null
       ? DEFAULT_WINDOW_PLAN
@@ -497,7 +529,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     const previous = settings()?.model.slug
     store.setState({ models })
     if (pageSession !== null && previous !== settings()?.model.slug) {
-      detach(openSession(false))
+      detach(openSession())
     }
   }
 
@@ -580,7 +612,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     return pages
   }
 
-  const openSession = async (fresh: boolean): Promise<void> => {
+  const openSession = async (): Promise<void> => {
     endSession()
     generation += 1
     outlineStarted = false
@@ -646,21 +678,30 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       scheduler: browserScheduler,
       // The effort and the speed are read when each request starts, so changing them applies to
       // the next request without starting the page over.
-      stream: (request, signal, onSent) => {
-        const current = settings()
-        const choice = {
-          effort: current?.model.slug === model ? current.effort : null,
-          model,
-          serviceTier: current?.model.slug === model ? current.tier : null,
+      stream: observeUsage(
+        (request, signal, onSent) => {
+          const current = settings()
+          const choice = {
+            effort: current?.model.slug === model ? current.effort : null,
+            model,
+            serviceTier: current?.model.slug === model ? current.tier : null,
+          }
+          return createSDKStream({ fetch: extensionFetch, session }, choice)(
+            request,
+            signal,
+            onSent
+          )
+        },
+        (usage) => {
+          detach(recordUsage(usageRec, account.accountId, usage, { lock: webLock, readAccountId }))
         }
-        return createSDKStream({ fetch: extensionFetch, session }, choice)(request, signal, onSent)
-      },
+      ),
       store,
       streaming: switches.stream,
     })
     pageSession = created
     entryFor = entryAt
-    const cached = fresh ? null : ((await entry?.read()) ?? null)
+    const cached = (await entry?.read()) ?? null
     if (mine !== generation) {
       return
     }
@@ -710,20 +751,26 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
 
   const load = async (): Promise<void> => {
     try {
-      const [status, saved, modelList, signIn] = await Promise.all([
+      const [status, saved, modelList, signIn, storedUsage] = await Promise.all([
         session.status(),
         settingsRecord.read(),
         modelsRecord.read(),
         signInStatusRecord.read(),
+        usageRec.read(),
       ])
       const cached =
         status.signedIn && modelList?.accountId === status.identity.sub ? modelList : null
+      const usage =
+        status.signedIn && storedUsage?.accountId === status.identity.sub
+          ? tokensOf(storedUsage)
+          : NO_USAGE
       modelsFetchedAt = cached?.fetchedAt ?? 0
       store.setState({
         account: accountOf(status),
         models: cached?.models ?? [],
         saved: saved ?? store.getState().saved,
         signIn: signIn ?? { phase: "idle" },
+        usage,
       })
       if (status.signedIn && status.canCallModels) {
         // The pickers need a list whatever page the panel is on.
@@ -899,7 +946,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     const page = addressOf(url)
     // Only a read that would spend a request waits. A cached outline shows at once, as a cached
     // revisit must (in well under 150 ms); a shell that matched the cache is a cache miss later.
-    if (!waited && !preparation.fresh && (await isCached(read.extraction))) {
+    if (!waited && (await isCached(read.extraction))) {
       return mine === preparations ? read : null
     }
     const at = waiting?.at ?? preparation.click?.at ?? Date.now()
@@ -1001,7 +1048,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     arrive(url, pageTitle(title), description)
     store.setState({ page: { blocks, fingerprint, state: "extracted", title, url } })
     syncScroll()
-    await openSession(preparation.fresh)
+    await openSession()
   }
 
   const actOnClick = async (record: ClickRecord | null): Promise<Click | null> => {
@@ -1042,6 +1089,41 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     detach(prepare({ ...NOTHING_ASKED, quiet: false }))
   }
 
+  const loadAccountUsage = async (accountId: string): Promise<void> => {
+    const stored = await usageRec.read()
+    const current = store.getState().account
+    if (
+      stored?.accountId === accountId &&
+      !signingOut &&
+      current.state === "signed-in" &&
+      current.accountId === accountId
+    ) {
+      store.setState({ usage: tokensOf(stored) })
+    }
+  }
+
+  const applyUsageChange = (
+    change: chrome.storage.StorageChange | undefined,
+    account: AccountState
+  ): void => {
+    if (change === undefined) {
+      return
+    }
+    if (change.newValue === undefined) {
+      store.setState({ usage: NO_USAGE })
+      return
+    }
+    const parsedUsage = usageRec.parse(String(change.newValue))
+    if (
+      parsedUsage !== null &&
+      !signingOut &&
+      account.state === "signed-in" &&
+      parsedUsage.accountId === account.accountId
+    ) {
+      store.setState({ usage: tokensOf(parsedUsage) })
+    }
+  }
+
   const applyAccount = (account: AccountState): void => {
     const before = store.getState().account
     if (sameAccount(before, account)) {
@@ -1070,7 +1152,11 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         account,
         models: [],
         trail: currentURL === null ? [] : arriveAt([], null, currentURL, node?.title ?? null),
+        usage: NO_USAGE,
       })
+      if (account.state === "signed-in") {
+        detach(loadAccountUsage(account.accountId))
+      }
       if (tabId !== null) {
         detach(loadTrail(tabId))
       }
@@ -1081,7 +1167,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     }
     // Signing in picks up where the page was left, including a run that was waiting for it;
     // signing out stops everything in flight and clears what the account produced.
-    detach(openSession(false))
+    detach(openSession())
   }
 
   const follow = async (): Promise<void> => {
@@ -1106,7 +1192,6 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     }
     await prepare({
       click,
-      fresh: false,
       quiet: false,
       run: click !== null,
       trigger: click === null ? "none" : "toolbar",
@@ -1320,7 +1405,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         (async () => {
           const click = await actOnClick(record.parse(String(clicked.newValue)))
           if (click !== null) {
-            await prepare({ click, fresh: false, quiet: false, run: true, trigger: "toolbar" })
+            await prepare({ click, quiet: false, run: true, trigger: "toolbar" })
           }
         })()
       )
@@ -1335,7 +1420,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         const previous = settings()?.model.slug
         store.setState({ saved, settingsSaveFailed: false })
         if (previous !== settings()?.model.slug) {
-          detach(openSession(false))
+          detach(openSession())
         }
       }
     }
@@ -1351,6 +1436,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       modelsFetchedAt = parsed.fetchedAt
       applyModels(parsed.models)
     }
+    applyUsageChange(changes[usageRec.key], account)
     const credentials = changes["chatgpt.credentials"]
     if (credentials !== undefined) {
       if (credentials.newValue === undefined) {
@@ -1457,7 +1543,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
   const resumeAfterSignIn = async (): Promise<void> => {
     await recheckAccount()
     if (signInFailureShown()) {
-      await openSession(false)
+      await openSession()
     }
   }
 
@@ -1502,6 +1588,7 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       pageCollapsed: NO_PAGE.pageCollapsed,
       related: NO_PAGE.related,
       run: NO_PAGE.run,
+      usage: NO_USAGE,
     })
     try {
       // The reply comes once the worker has also tried to revoke the token. Seeing the
@@ -1518,19 +1605,112 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         signingOut = false
         await recheckAccount()
         if (store.getState().account.state === "signed-in") {
-          await openSession(false)
+          await openSession()
         }
       }
     }
   }
 
+  // Waits until `done` holds on the store while the same page session stays active.
+  const waitOnSession = (
+    target: number,
+    done: (state: PanelState) => boolean
+  ): Promise<boolean> => {
+    if (generation !== target) {
+      return Promise.resolve(false)
+    }
+    if (done(store.getState())) {
+      return Promise.resolve(true)
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>()
+    const unsubscribe = store.subscribe((state) => {
+      if (generation !== target) {
+        unsubscribe()
+        resolve(false)
+      } else if (done(state)) {
+        unsubscribe()
+        resolve(true)
+      }
+    })
+    return promise
+  }
+
+  const expandSectionsForCopy = (keys: readonly number[]): void => {
+    const current = store.getState()
+    const nextExpanded = new Set(current.expanded)
+    for (const start of keys) {
+      nextExpanded.add(start)
+    }
+    if (nextExpanded.size !== current.expanded.size) {
+      setExpanded(nextExpanded)
+    }
+    for (const start of keys) {
+      if (store.getState().compact.get(start)?.status === "error") {
+        pageSession?.retryCompact(start)
+      }
+    }
+  }
+
+  const preparePageCopy = async (initial: PanelState): Promise<boolean> => {
+    if (initial.page.state !== "extracted") {
+      return true
+    }
+    if (pageSession === null) {
+      return false
+    }
+    const target = generation
+    if (initial.pageCollapsed && !isPageBusy(initial)) {
+      store.setState({ pageCollapsed: false })
+    }
+    if (initial.run.state === "none") {
+      if (initial.account.state !== "signed-in" || !initial.account.canCallModels) {
+        return false
+      }
+      outlineStarted = true
+      await pageSession.outline()
+    }
+    if (!(await waitOnSession(target, (state) => state.run.state !== "outlining"))) {
+      return false
+    }
+    const { keys } = store.getState().outline
+    if (keys.length === 0) {
+      return true
+    }
+    expandSectionsForCopy(keys)
+    return await waitOnSession(target, (state) =>
+      state.outline.keys.every((start) => isSectionSettled(state, start))
+    )
+  }
+
+  const prepareSectionCopy = async (initial: PanelState, start: number): Promise<boolean> => {
+    const row = initial.outline.rows.get(start)
+    if (row === undefined || initial.compact.get(start)?.status === "ready") {
+      return true
+    }
+    if (pageSession === null) {
+      return false
+    }
+    const target = generation
+    expandSectionsForCopy([start])
+    return await waitOnSession(target, (state) => isSectionSettled(state, start))
+  }
+
+  const prepareCopy = (id: string): Promise<boolean> => {
+    const initial = store.getState()
+    if (id === PAGE) {
+      return preparePageCopy(initial)
+    }
+    if (isSection(id)) {
+      return prepareSectionCopy(initial, Number(id))
+    }
+    return Promise.resolve(true)
+  }
+
   return {
     outline: () => {
-      detach(prepare({ click: null, fresh: false, quiet: false, run: true, trigger: "outline" }))
+      detach(prepare({ click: null, quiet: false, run: true, trigger: "outline" }))
     },
-    regenerate: () => {
-      detach(prepare({ click: null, fresh: true, quiet: false, run: true, trigger: "regenerate" }))
-    },
+    prepareCopy,
     retry: () => {
       const { outline, page, run } = store.getState()
       const partial = run.state === "error" && outline.keys.length > 0 && pageSession !== null
@@ -1538,10 +1718,11 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
         detach(pageSession?.retryFailed() ?? Promise.resolve())
       } else {
         const again = wantsRun || outlineStarted
-        detach(prepare({ click: null, fresh: false, quiet: false, run: again, trigger: "retry" }))
+        detach(prepare({ click: null, quiet: false, run: again, trigger: "retry" }))
       }
     },
     retryCompact: (start) => pageSession?.retryCompact(start),
+    retryRelated: () => pageSession?.findRelated(),
     explore: (path) => {
       const state = store.getState()
       if (state.explore.get(path)?.status === "error") {
@@ -1572,6 +1753,10 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       if (nodeAt(trail, target) === undefined) {
         return
       }
+      const destination = preferArxivHTML(target)
+      if (destination === currentURL) {
+        return
+      }
       // The click asks for the page it leads to, as a toolbar click does: what is being read now
       // is left behind, and the run is carried across the navigation and any redirect.
       const at = Date.now()
@@ -1581,11 +1766,14 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
       const opening: Owed = {
         at,
         committed: false,
-        preparation: { click: { at }, fresh: false, quiet: true, run: true, trigger: "open-page" },
-        to: target,
+        preparation: { click: { at }, quiet: true, run: true, trigger: "open-page" },
+        to: destination,
       }
       owed = opening
-      void chrome.tabs.update(tabId, { url: target }).catch(() => {
+      if (destination !== target) {
+        store.setState((state) => ({ trail: redirect(state.trail, target, destination) }))
+      }
+      void chrome.tabs.update(tabId, { url: destination }).catch(() => {
         // The tab never went; the click is not left for another navigation to spend.
         if (owed === opening) {
           forgetClick()
@@ -1598,10 +1786,21 @@ export const startPanel = (store: PanelStore, switches: Switches): PanelActions 
     },
     setView: (view) => store.setState({ view }),
     stopRelated: () => pageSession?.stopRelated(),
-    zoomIn: () => store.setState({ pageCollapsed: false }),
+    zoomIn: () => {
+      if (isPageBusy(store.getState())) {
+        return
+      }
+      store.setState({ pageCollapsed: false })
+    },
     zoomOut: () => {
+      const state = store.getState()
+      if (isPageBusy(state)) {
+        return
+      }
       store.setState({ pageCollapsed: true })
-      pageSession?.findRelated()
+      if (state.related.status === "idle" && !state.trail.some((node) => node.related === true)) {
+        pageSession?.findRelated()
+      }
     },
     stop: () => {
       if (waiting === null) {

@@ -10,7 +10,7 @@ import type { ExplorePath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { useActions, usePanel } from "./panel-context"
-import { Dot, PendingRow, StopButton, FOCUS_STOP, FOLD, GROUP, LINE, useTreeItem } from "./tree-row"
+import { Dot, PendingRow, FOCUS_STOP, FOLD, GROUP, LINE, useTreeItem } from "./tree-row"
 import { followOnEnter, webURL } from "./web-link"
 
 type ExploreRowProps = {
@@ -56,6 +56,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
           focus={focus}
           label={open ? "Collapse" : "Expand"}
           open={open}
+          variant="search"
         />
         <div
           {...props}
@@ -112,16 +113,15 @@ export const ExploreBullets = ({
   const count = usePanel((state) => state.explore.get(path)?.bullets.length ?? 0)
   const error = usePanel((state) => state.explore.get(path)?.error ?? null)
   const { explore, stopExplore } = useActions()
-  // Open with nothing yet asked of the model is the moment of the click. The search can be
-  // stopped until it ends, while its bullets are being written too.
+  // Open with nothing yet asked of the model is the moment of the click. Loading/stop is only
+  // shown before bullets start streaming in.
   const searching = status === "idle" || status === "searching"
-  const running = searching || status === "streaming"
 
   return (
     <ul
-      // A narrow panel would leave deep text a few words wide, so levels step in by 13 px instead
-      // of 21 there (the guide line stays under the parent's dot): from depth 3 below 360 px, and
-      // past depth 4 below 480 px.
+      // A narrow panel would leave deep text a few words wide, so levels step in less there
+      // (the guide line stays under the parent's dot): from depth 3 below 360 px, and past depth 4
+      // below 480 px.
       className={cn(GROUP, "max-[360px]:pl-0", { "max-[480px]:pl-0": nodeDepth(path) >= 4 })}
       data-osz-explore-status={live ? status : undefined}
       data-osz-parent={live ? path : undefined}
@@ -136,15 +136,15 @@ export const ExploreBullets = ({
           parent={path}
         />
       ))}
-      {running ? (
-        <PendingRow action={<StopButton action="stop-explore" onClick={() => stopExplore(path)} />}>
-          {searching ? "Searching the web…" : null}
+      {searching ? (
+        <PendingRow onStop={() => stopExplore(path)} stopAction="stop-explore">
+          Exploring…
         </PendingRow>
       ) : null}
       {/* A search the reader stopped is not a failure: what arrived stays, and searching again
           starts over. */}
       {error?.kind === "cancelled" ? (
-        <li className="text-muted-foreground flex items-center gap-2 py-0.5 pl-6" role="none">
+        <li className="text-muted-foreground flex items-center gap-2 py-0.5 pl-7.5" role="none">
           <span className="min-w-0 flex-1">Stopped</span>
           <Button
             data-osz-action="retry-explore"
@@ -157,12 +157,12 @@ export const ExploreBullets = ({
         </li>
       ) : null}
       {status === "error" && error !== null && error.kind !== "cancelled" ? (
-        <li className="py-1 pr-2 pl-6" role="none">
+        <li className="py-1 pr-2 pl-7.5" role="none">
           <ErrorNotice error={error} retry={() => explore(path)} retryAction="retry-explore" />
         </li>
       ) : null}
       {status === "ready" && count === 0 ? (
-        <li className="text-muted-foreground py-0.5 pl-6" role="none">
+        <li className="text-muted-foreground py-0.5 pl-7.5" role="none">
           Nothing more found on the web.
         </li>
       ) : null}

@@ -170,6 +170,27 @@ const trailPage = (state: PanelState, url: string): string => {
 }
 
 /**
+ * Whether copying `id` needs to fetch unloaded outline sections or section points first in order
+ * to cover the original article (never triggers web search).
+ */
+export const needsCopyExpansion = (state: PanelState, id: string): boolean => {
+  if (id === PAGE) {
+    if (state.page.state !== "extracted") {
+      return false
+    }
+    if (state.run.state === "none" || state.run.state === "outlining") {
+      return true
+    }
+    return state.outline.keys.some((start) => state.compact.get(start)?.status !== "ready")
+  }
+  if (isSection(id)) {
+    const start = Number(id)
+    return state.outline.rows.has(start) && state.compact.get(start)?.status !== "ready"
+  }
+  return false
+}
+
+/**
  * The tree node `id` and everything under it that is loaded, open on screen or not, as Markdown.
  * Placeholders, pending searches and error rows aren't content and are left out; nothing is
  * fetched. A page is a document (`# [Title](url)`, its gist, its sections as a list); any other

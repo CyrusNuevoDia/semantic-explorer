@@ -457,7 +457,7 @@ test("a URL change inside the document keeps the run for the same content and dr
   expect(modelSignals.length).toBe(1)
 })
 
-test("a cache hit ends the click's request, so a model change offers the page and regenerate replaces the outline", async () => {
+test("a cache hit ends the click's request, so a model change offers the page", async () => {
   await signedIn()
   answer = outlined
   const { actions, status, store } = await open(33, "")
@@ -479,10 +479,6 @@ test("a cache hit ends the click's request, so a model change offers the page an
 
   actions.saveSetting("model", "available")
   await settled(() => store.getState().cache === "hit" && status() === "ready")
-  actions.regenerate()
-  await settled(() => modelSignals.length === 2 && status() === "ready")
-  // Outlined again past the cached outline.
-  expect(store.getState().cache).toBe("miss")
 })
 
 test("a response with no outline in it is a failed run that is not cached", async () => {
@@ -611,17 +607,6 @@ test("open sections belong to their page, so showing a page never asks the model
   expect(store.getState().expanded.size).toBe(0)
   await Bun.sleep(20)
   expect(modelSignals.length).toBe(4)
-
-  // Writing the first page's outline again closes its sections: the new section that starts
-  // where the open one did does not ask for its points.
-  answer = outlined
-  await shows(41)
-  actions.regenerate()
-  await settled(() => modelSignals.length === 5)
-  await settled(() => status() === "ready")
-  await Bun.sleep(20)
-  expect(store.getState().expanded.size).toBe(0)
-  expect(modelSignals.length).toBe(5)
 })
 
 test("explored nodes belong to their page too: only a click explores, and only cached ones come back open", async () => {
@@ -680,19 +665,9 @@ test("explored nodes belong to their page too: only a click explores, and only c
   expect(exploreOf("1/0.0/0")).toBeUndefined()
   await Bun.sleep(20)
   expect(modelSignals.length).toBe(before + 3)
-
-  // Writing the outline again closes everything, and nothing is explored without a click.
-  answer = outlined
-  actions.regenerate()
-  await settled(() => modelSignals.length === before + 4)
-  await settled(() => status() === "ready")
-  await Bun.sleep(20)
-  expect(store.getState().exploring.size).toBe(0)
-  expect(store.getState().explore.size).toBe(0)
-  expect(modelSignals.length).toBe(before + 4)
 })
 
-test("only zooming out asks for the pages beside this one; a load, a cache hit and regenerate never do", async () => {
+test("only zooming out asks for the pages beside this one, and only once when no related results exist yet", async () => {
   await signedIn()
   answer = outlined
   const { actions, status, store } = await open(61, "")
@@ -736,15 +711,15 @@ test("only zooming out asks for the pages beside this one; a load, a cache hit a
   await Bun.sleep(20)
   expect(modelSignals.length).toBe(before + 1)
 
-  // Writing the outline again keeps the pages found beside the page, and searches for none.
-  answer = outlined
-  actions.regenerate()
-  await settled(() => modelSignals.length === before + 2)
-  await settled(() => status() === "ready")
+  // Visiting a related page and minimizing it does not fetch more related pages when results exist.
+  navigate(61, "https://example.org/next", 63)
+  await settled(() => store.getState().currentURL === "https://example.org/next")
+  await settled(() => status() === "idle")
+  actions.zoomOut()
+  expect(store.getState().pageCollapsed).toBe(true)
   await Bun.sleep(20)
-  expect(store.getState().related.status).toBe("ready")
-  expect(store.getState().pageCollapsed).toBe(false)
-  expect(modelSignals.length).toBe(before + 2)
+  expect(store.getState().related.status).toBe("idle")
+  expect(modelSignals.length).toBe(before + 1)
 })
 
 test("pages found beside a page before its first outline are kept with that outline, not searched again", async () => {
@@ -914,7 +889,7 @@ const trigger = (): string => {
   return entry instanceof PerformanceMark ? String(entry.detail?.trigger) : "(no run start)"
 }
 
-test("each run start says what asked for it, and regenerating keeps the page in inline view", async () => {
+test("each run start says what asked for it, and outlining keeps the page in inline view", async () => {
   await signedIn()
   answer = outlined
   const { actions, status, store } = await open(91, "")
@@ -925,12 +900,7 @@ test("each run start says what asked for it, and regenerating keeps the page in 
   expect(trigger()).toBe("toolbar")
 
   actions.setView("inline")
-  actions.regenerate()
-  expect(store.getState().view).toBe("inline")
-  await settled(() => status() === "ready")
-  expect(trigger()).toBe("regenerate")
-  expect(store.getState().view).toBe("inline")
-  // Outlining the same page again from scratch keeps it too.
+  // Outlining the same page again keeps it in inline view.
   actions.outline()
   expect(store.getState().view).toBe("inline")
   await settled(() => status() === "ready")
@@ -1455,7 +1425,7 @@ test("Stop and the deadline end a wait without an outline, and asking again outl
 test("a short page with a cached outline shows it at once; only a read that would ask the model waits", async () => {
   await signedIn()
   answer = outlined
-  const { actions, status, store } = await open(201, "")
+  const { status, store } = await open(201, "")
   await settled(() => status() === "idle")
   unready(201, "thin")
   // The first click waits for the page to settle, outlines it as it is, and caches that.
@@ -1472,11 +1442,56 @@ test("a short page with a cached outline shows it at once; only a read that woul
   await settled(() => status() === "ready" && store.getState().cache === "hit")
   expect(waits.length).toBe(asked)
   expect(modelSignals.length).toBe(before)
+})
 
-  // Regenerate would ask the model, so it waits for the page as a first click does.
-  actions.regenerate()
-  await settled(() => status() === "waiting")
-  expect(waits.length).toBe(asked + 1)
+test("prepareCopy expands unloaded sections without running web searches, and root toggle is disabled while busy", async () => {
+  await signedIn()
+  answer = null
+  const { actions, status, store } = await open(211, "?cache=0")
+  await settled(() => status() === "idle")
+  actions.outline()
+  await settled(() => status() === "outlining")
+
+  // Collapsing the root node while outlining is ignored and never starts a related-pages search.
+  actions.zoomOut()
+  expect(store.getState().pageCollapsed).toBe(false)
+  expect(store.getState().related.status).toBe("idle")
+
+  actions.stop()
+  await settled(() => status() === "error")
+
+  // Outline a 2-block page into 2 sections.
+  pages.set(211, {
+    ...extraction(211),
+    blocks: [
+      { index: 1, kind: "text", level: 0, text: "First block." },
+      { index: 2, kind: "text", level: 0, text: "Second block." },
+    ],
+  })
+  answer = () =>
+    responding("## 1..1 · First\ngist: First gist.\n## 2..2 · Second\ngist: Second gist.\n")
+  actions.outline()
+  await settled(() => status() === "ready")
+  expect(store.getState().outline.keys).toEqual([1, 2])
+
+  // Manually open and explore a point on the first section; leave the second unloaded.
+  answer = () => responding("[1] Point one.\n")
+  actions.toggle(1)
+  await settled(() => store.getState().compact.get(1)?.status === "ready")
+  answer = () => responding("- Web note. [Source](https://example.org/src)\n")
+  actions.explore("1/0.0")
+  await settled(() => store.getState().explore.get("1/0.0")?.status === "ready")
+
+  // Copying the page expands and loads section 2 (no web search), keeping section 1's web note.
+  const callsBeforeCopy = modelSignals.length
+  answer = () => responding("[2] Point two.\n")
+  const ok = await actions.prepareCopy("page")
+  expect(ok).toBe(true)
+  expect([...store.getState().expanded]).toEqual([1, 2])
+  expect(store.getState().compact.get(2)?.status).toBe("ready")
+  expect(modelSignals.length).toBe(callsBeforeCopy + 1)
+  expect(store.getState().explore.has("2/0.0")).toBe(false)
+  expect(store.getState().explore.get("1/0.0")?.status).toBe("ready")
 })
 
 test("signing out or opening another page mid-wait takes the click: the content arriving later outlines nothing", async () => {

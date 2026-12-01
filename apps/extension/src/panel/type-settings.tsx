@@ -26,7 +26,7 @@ const presetOf = (family: string): string | undefined =>
   PRESETS.find((preset) => preset.family === family)?.family
 
 const STEP =
-  "text-muted-foreground hover:text-foreground flex size-8 items-center justify-center transition-[color] duration-150 ease-out disabled:opacity-40 motion-safe:active:not-disabled:scale-[0.96] motion-safe:transition-[color,scale]"
+  "text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-[0_1px_2px_oklch(0_0_0/0.08)] dark:hover:bg-foreground/10 dark:hover:shadow-none flex size-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-lg)-2px)] transition-[color,background-color,box-shadow] duration-150 ease-out disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none motion-safe:active:not-disabled:scale-[0.96] motion-safe:transition-[color,background-color,box-shadow,scale]"
 
 /**
  * The panel's type size as a stepper, in whole pixels within range. Typing a size works too: it
@@ -54,18 +54,18 @@ const FontSize = () => {
       onValueChange={handleValueChange}
       step={1}
     >
-      <NumberField.Group className="bg-muted has-focus-visible:ring-ring/50 flex h-8 items-center rounded-lg transition-[box-shadow] duration-150 ease-out has-focus-visible:ring-3">
-        <NumberField.Decrement aria-label="Smaller" className={`${STEP} rounded-l-lg`}>
+      <NumberField.Group className="bg-muted/75 dark:bg-muted/60 has-focus-visible:ring-ring/50 flex h-8 items-center rounded-lg p-0.5 shadow-[inset_0_0_0_1px_oklch(0_0_0/0.06)] transition-[box-shadow] duration-150 ease-out has-focus-visible:ring-3 dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.08)]">
+        <NumberField.Decrement aria-label="Smaller" className={STEP}>
           <MinusIcon className="size-3.5" />
         </NumberField.Decrement>
-        <span className="flex items-baseline text-sm tabular-nums">
+        <span className="flex items-baseline px-1.5 text-sm tabular-nums">
           <NumberField.Input
-            className="w-[2.5ch] bg-transparent text-right outline-none"
+            className="text-foreground w-[2.4ch] bg-transparent text-right font-medium outline-none"
             data-osz-setting="font-size"
           />
-          <span className="text-muted-foreground pl-0.5">px</span>
+          <span className="text-muted-foreground/80 pl-0.5 text-xs">px</span>
         </span>
-        <NumberField.Increment aria-label="Larger" className={`${STEP} rounded-r-lg`}>
+        <NumberField.Increment aria-label="Larger" className={STEP}>
           <PlusIcon className="size-3.5" />
         </NumberField.Increment>
       </NumberField.Group>
@@ -113,8 +113,8 @@ const FontFamily = () => {
         <Input
           aria-label="Font family"
           autoComplete="off"
-          // Filled like the stepper, rather than a bordered box inside the bordered group.
-          className="bg-muted dark:bg-muted basis-full border-0 text-sm"
+          // Recessed surface matching the stepper, lifting cleanly on focus.
+          className="bg-muted/75 dark:bg-muted/60 focus-visible:bg-card mb-0.5 h-8.5 basis-full border-0 px-2.5 text-sm shadow-[inset_0_0_0_1px_oklch(0_0_0/0.05)] transition-[background-color,box-shadow] duration-150 ease-out focus-visible:shadow-none dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.08)]"
           data-osz-setting="font-family"
           defaultValue={family}
           onChange={handleFamilyChange}

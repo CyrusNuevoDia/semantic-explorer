@@ -17,6 +17,7 @@ import type { WorkerCommand, WorkerReplyMap } from "./background/worker-protocol
 import { createPageCache } from "./cache/page-cache"
 import { trailStorage } from "./panel/trail-storage"
 import { clearModelList, modelListRecord } from "./settings/settings-storage"
+import { clearUsage, usageRecord } from "./settings/usage-storage"
 import { localArea, sessionArea } from "./storage/areas"
 
 const session = createWorkerSession()
@@ -30,6 +31,7 @@ const flow = createSignInFlow({
     await Promise.all([
       cache.clear(async () => Object.keys(await chrome.storage.local.get(null))),
       clearModelList(modelListRecord(localArea), webLock),
+      clearUsage(usageRecord(localArea), webLock),
       trails.clear(),
     ])
   },

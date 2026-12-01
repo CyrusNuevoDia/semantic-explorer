@@ -16,6 +16,7 @@ import { pageTitle } from "./page-title"
 import { useActions, usePanel } from "./panel-context"
 import { errorActionsNow, errorCopy } from "./status"
 import type { PanelStatus } from "./status"
+import { StopSpinner } from "./tree-row"
 
 // An error's actions sit side by side, filled beside outlined. A filled button paints inside its
 // transparent border by default, which makes it look 2 px shorter than an outlined one of the same
@@ -56,14 +57,14 @@ export const PageTitle = () => {
   const title = usePanel((state) => (state.page.state === "extracted" ? state.page.title : ""))
   const shown = pageTitle(title)
   return shown === "" ? null : (
-    <h1 className="pr-4 pl-8 text-lg leading-7 font-semibold text-balance">{shown}</h1>
+    <h1 className="pr-4 pl-9.5 text-lg leading-7 font-semibold text-balance">{shown}</h1>
   )
 }
 
-// Where a notice sits: at the column a page's title takes in the tree (8 px of gutter and the dot's
-// 24 px slot), or, under a page's node in the tree, at the text column, like every other line.
+// Where a notice sits: at the column a page's title takes in the tree (8 px of gutter, the dot's
+// 24 px slot, and the 6 px gap), or, under a page's node in the tree, at the text column.
 const PLACE =
-  "notice py-2 pr-4 pl-8 in-[[role=tree]]:py-1 in-[[role=tree]]:pr-2 in-[[role=tree]]:pl-6"
+  "notice py-2 pr-4 pl-9.5 in-[[role=tree]]:py-1 in-[[role=tree]]:pr-2 in-[[role=tree]]:pl-7.5"
 
 /** Shows progress and failures even when an existing account is signing in again. */
 export const SignInStatusNotice = () => {
@@ -164,12 +165,13 @@ const RestrictedNotice = () => {
   )
 }
 
-// The outline waits for the page; Stop in the bar ends the wait.
+// The outline waits for the page; hovering the spinner reveals Stop.
 const WaitingNotice = () => {
   const check = usePanel((state) => state.page.state === "waiting" && state.page.reason === "check")
+  const { stop } = useActions()
   return (
-    <p className="text-muted-foreground flex items-center gap-2">
-      <Spinner aria-hidden="true" />
+    <p className="text-muted-foreground flex items-center gap-1.5">
+      <StopSpinner action="stop" onClick={stop} />
       {check ? "Waiting for the site’s check to pass…" : "Waiting for the page to load…"}
     </p>
   )

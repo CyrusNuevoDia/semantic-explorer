@@ -11,9 +11,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import { COMPACT_INSTRUCTIONS } from "@open-semantic-zoom/outline/compact-prompt"
-import { EXPLORE_INSTRUCTIONS } from "@open-semantic-zoom/outline/explore-prompt"
-import { GIST_INSTRUCTIONS } from "@open-semantic-zoom/outline/gist-prompt"
+import { COMPACT_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/compact-prompt"
+import { EXPLORE_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/explore-prompt"
+import { GIST_TASK_INSTRUCTIONS } from "@open-semantic-zoom/outline/gist-prompt"
 import type { Page } from "playwright"
 
 import type { ExtensionBrowser } from "./browser"
@@ -29,6 +29,7 @@ import {
   openPanel,
   openSection,
   openTab,
+  requestsOfKind,
   RESPONSES_URL,
   sectionAt,
   signInFake,
@@ -59,6 +60,15 @@ type RequestBody = {
 
 const inputOf = (body: RequestBody): string => body.input?.[0]?.content ?? ""
 
+const contentBlocksInRange = (input: string, start: number, end: number): string[] => {
+  const matches = [...input.matchAll(/^\[(?<index>\d+)\] /gmu)].map((match) =>
+    Number(match.groups?.index)
+  )
+  return [...new Set(matches)].flatMap((index) =>
+    index >= start && index <= end ? [String(index)] : []
+  )
+}
+
 // One section per outline window with its gist inline, one point per block, two web bullets.
 const cannedAnswer = (body: RequestBody): string => {
   const input = inputOf(body)
@@ -67,17 +77,20 @@ const cannedAnswer = (body: RequestBody): string => {
     const pageLine = JSON.stringify(body).includes("Begin with the page line.")
       ? "page: An essay on taste.\n"
       : ""
-    const gist = (body.instructions ?? "").includes("gist:") ? "gist: Taste can be learned.\n" : ""
+    const gist = input.includes("gist:") ? "gist: Taste can be learned.\n" : ""
     return `${pageLine}## ${asked.start}..${asked.end} · On taste\n${gist}`
   }
-  if (body.instructions === GIST_INSTRUCTIONS) {
+  if (input.includes(GIST_TASK_INSTRUCTIONS)) {
     return "Taste can be learned.\n"
   }
-  if (body.instructions === EXPLORE_INSTRUCTIONS) {
+  if (input.includes(EXPLORE_TASK_INSTRUCTIONS)) {
     return `${EXPLORED.join("\n")}\n`
   }
-  if (body.instructions === COMPACT_INSTRUCTIONS) {
-    const blocks = [...input.matchAll(/^\[(?<index>\d+)\] /gmu)].map((match) => match.groups?.index)
+  if (input.includes(COMPACT_TASK_INSTRUCTIONS)) {
+    const range = /Blocks: (?<start>\d+)(?:\.\.(?<end>\d+))?/u.exec(input)?.groups
+    const start = Number(range?.start ?? 1)
+    const end = Number(range?.end ?? start)
+    const blocks = contentBlocksInRange(input, start, end)
     return `${blocks
       .slice(0, 3)
       .map((index) => `[${index}] The point drawn from block ${index}.`)
@@ -196,4 +209,58 @@ describe("copy as Markdown", () => {
     expect(text).toContain("    - Rams listed what makes design good.")
     expect(modelRequestCount(browser)).toBe(requests)
   })
+
+  test("copying a page expands unloaded sections without web search, header beats copy z-index, and scroll shows top heading", async () => {
+    const { tabId } = await openTab(browser, new URL("essay.html?copy-expand", server.baseURL).href)
+    await clickToolbar(browser.worker, tabId)
+    const fresh = await openPanel(browser, tabId, "&cache=0&windows=1")
+    await waitForOutline(fresh, 30_000)
+    await recordCopies(fresh)
+
+    // Header z-index sits above row copy buttons.
+    const layers = await fresh.evaluate(() => {
+      const header = document.querySelector(".bar")
+      const copy = document.querySelector('[data-osz-action="copy"]')?.parentElement
+      return {
+        copy: copy === null || copy === undefined ? 0 : Number(getComputedStyle(copy).zIndex),
+        header: header === null ? 0 : Number(getComputedStyle(header).zIndex),
+      }
+    })
+    expect(layers.header).toBeGreaterThan(layers.copy)
+    expect(await fresh.locator('[data-osz-action="regenerate"]').count()).toBe(0)
+
+    // Clicking copy on the page node expands the unloaded section and copies its points without web search.
+    const pointsBefore = await requestsOfKind(fresh, "points")
+    expect(pointsBefore.length).toBe(0)
+    const pageLine = fresh.locator('[data-osz-current="true"] > div').first()
+    await pageLine.hover()
+    await pageLine.locator('[data-osz-action="copy"]').click()
+    await fresh.waitForFunction(() => document.documentElement.dataset.copied !== undefined, null, {
+      timeout: 30_000,
+    })
+    const copied = await lastCopied(fresh)
+    expect(copied).toContain(
+      "- **On taste**: Taste can be learned.\n  - The point drawn from block"
+    )
+    expect(copied).not.toContain("Rams listed")
+    const pointsAfter = await requestsOfKind(fresh, "points")
+    const exploresAfter = await requestsOfKind(fresh, "explore")
+    expect(pointsAfter.length).toBeGreaterThan(0)
+    expect(exploresAfter.length).toBe(0)
+
+    // Scroll down past the root title and verify the top-most bolded heading appears in the header.
+    await fresh.setViewportSize({ height: 220, width: 420 })
+    await fresh.waitForFunction(() => document.documentElement.scrollHeight > 360)
+    await fresh.evaluate(() => window.scrollTo(0, 140))
+    await fresh.waitForFunction(
+      () =>
+        (document.querySelector('[data-osz-part="scroll-heading"]')?.textContent?.trim() ?? "") !==
+        "",
+      null,
+      { timeout: 5000 }
+    )
+    const headerText = await fresh.locator('[data-osz-part="scroll-heading"]').textContent()
+    expect(headerText?.trim().length).toBeGreaterThan(0)
+    await fresh.close()
+  }, 60_000)
 })

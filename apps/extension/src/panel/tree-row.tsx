@@ -1,12 +1,11 @@
 import type { TreeInstance } from "@headless-tree/core"
 import { cn } from "cn"
-import { SquareIcon } from "lucide-react"
+import { MinusIcon, PlusIcon, SquareIcon } from "lucide-react"
 import { createContext, use } from "react"
 import type { ReactNode, RefCallback } from "react"
 import { useStore } from "zustand"
 import type { StoreApi } from "zustand/vanilla"
 
-import { Button } from "@/components/ui/button"
 import { CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -86,11 +85,13 @@ export const useTreeItem = (id: string): TreeItem => {
 }
 
 /**
- * A row's children: indented under the row's dot, with the guide line running down from it. The
- * dot sits in a 24 px slot, so the line is 12 px in; the right padding leaves room for a focus
- * ring, which the fold around the group would otherwise clip.
+ * A row's children: guide line running down from the center of the parent's dot slot (`ml-3`), and
+ * left padding that aligns the left edge of each child's 24 px dot/spinner hover target with the
+ * parent's text column (`3 + 4.5 = 7.5` spacing units = `w-6` + `gap-1.5`, minus the 1 px border).
+ * The right padding leaves room for a focus ring, which the fold around the group would clip.
  */
-export const GROUP = "ml-3 border-l pr-1 pl-2 dark:border-foreground/15"
+export const GROUP =
+  "ml-3 border-l pr-1 pl-[calc(var(--spacing)*4.5-1px)] dark:border-foreground/15"
 
 /**
  * The part of a row that opens and closes. Base UI measures the content into
@@ -119,17 +120,17 @@ export const META =
 export const GIST = `${META} text-muted-foreground text-[0.9375em] leading-[1.375] text-pretty empty:after:pl-0 in-data-[osz-gist-status=streaming]:empty:after:hidden in-data-[osz-gist-status=streaming]:empty:before:inline-block in-data-[osz-gist-status=streaming]:empty:before:h-[0.75em] in-data-[osz-gist-status=streaming]:empty:before:w-(--placeholder-width,80%) in-data-[osz-gist-status=streaming]:empty:before:rounded-md in-data-[osz-gist-status=streaming]:empty:before:bg-muted-foreground/15 in-data-[osz-gist-status=streaming]:empty:before:align-middle in-data-[osz-gist-status=streaming]:empty:before:content-[''] in-data-[osz-gist-status=streaming]:empty:before:motion-safe:animate-pulse`
 
 /** A row's first line: the dot's slot, then the text. */
-export const LINE = "flex items-start py-0.5"
+export const LINE = "flex items-start gap-1.5 py-0.5"
 
 /** The slot a row's dot sits in: 24 px wide, one text line tall, so the text column never moves. */
 export const DOT_SLOT = "flex h-[1.4em] w-6 shrink-0 items-center justify-center"
 
 /**
  * The look of a row's focus stop: a 2 px ring for keyboard focus only. The box steps 2 px left
- * into the dot's slot with as much padding, so the text stays on its column, the ring clears the
- * first glyph by 2 px, and its outer edge stays clear of a closed dot's halo, which ends 5 px
- * before the slot does. The row's own 2 px of vertical padding holds the ring, so a fold never
- * clips it, and the group's right padding holds it on the right.
+ * into the gap with as much padding, so the text stays on its column, the ring clears the first
+ * glyph by 2 px, and its outer edge stays clear of a closed dot's halo. The row's own 2 px of
+ * vertical padding holds the ring, so a fold never clips it, and the group's right padding holds
+ * it on the right.
  */
 export const FOCUS_STOP =
   "-ml-0.5 rounded-sm pl-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -143,7 +144,7 @@ export const FOCUS_WITHIN =
 
 // The dot's hit area: a 24 px circle, tinted under the pointer, ringed only in keyboard focus.
 const DOT_BUTTON =
-  "flex size-6 items-center justify-center rounded-full outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/50 motion-safe:active:scale-[0.96]"
+  "flex size-6 items-center justify-center rounded-full outline-none transition-[background-color,opacity,scale] duration-150 ease-out hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40 motion-safe:active:scale-[0.96]"
 
 // A closed row's dot sits in this halo.
 const HALO = "bg-muted-foreground/25 dark:bg-muted-foreground/20"
@@ -153,38 +154,59 @@ const HALO = "bg-muted-foreground/25 dark:bg-muted-foreground/20"
 const dotClass = (here: boolean): string =>
   cn("block size-1.5 rounded-full", here ? "bg-foreground" : "bg-foreground/60")
 
+const searchTone = (here: boolean): string => (here ? "text-foreground" : "text-foreground/60")
+
+const toggleGlyph = (variant: "dot" | "search", here: boolean, open: boolean): ReactNode => {
+  if (variant !== "search") {
+    return <span className={dotClass(here)} />
+  }
+  const className = cn("size-3 stroke-[2]", searchTone(here))
+  return open ? (
+    <MinusIcon aria-hidden="true" className={className} />
+  ) : (
+    <PlusIcon aria-hidden="true" className={className} />
+  )
+}
+
 /**
- * A row's dot, which opens and closes it, as in Roam. A closed row's dot sits in a soft halo; an
- * open row's is plain. Under the pointer and in keyboard focus it is a circle of 24 px. It is not
- * a focus stop: the keyboard opens and closes rows with the arrow keys on the row's text.
+ * A row's toggle, which opens and closes it. Regular rows show a dot (in a soft halo when closed,
+ * plain when open); web-search rows (`variant="search"`) show a bare plus when closed and a minus
+ * when open, with only the hover circle around them. Under the pointer and in keyboard focus it is
+ * a circle of 24 px. It is not a focus stop: the keyboard opens and closes rows with the arrow
+ * keys on the row's text.
  */
 export const Dot = ({
   action,
+  disabled = false,
   focus,
   here = false,
   label,
   open,
+  variant = "dot",
 }: {
   readonly action: string
+  readonly disabled?: boolean
   readonly label: string
   readonly open: boolean
   readonly focus: () => void
   readonly here?: boolean
+  readonly variant?: "dot" | "search"
 }) => (
   <span className={DOT_SLOT}>
     <CollapsibleTrigger
       aria-label={label}
       className={DOT_BUTTON}
       data-osz-action={action}
+      disabled={disabled}
       onClick={focus}
       tabIndex={-1}
     >
       <span
         className={cn("flex size-3.5 items-center justify-center rounded-full", {
-          [HALO]: !open,
+          [HALO]: variant === "dot" && !open,
         })}
       >
-        <span className={dotClass(here)} />
+        {toggleGlyph(variant, here, open)}
       </span>
     </CollapsibleTrigger>
   </span>
@@ -196,10 +218,12 @@ export const Dot = ({
  */
 export const ClosedDot = ({
   action,
+  disabled = false,
   label,
   onClick,
 }: {
   readonly action: string
+  readonly disabled?: boolean
   readonly label: string
   readonly onClick: () => void
 }) => (
@@ -208,6 +232,7 @@ export const ClosedDot = ({
       aria-label={label}
       className={DOT_BUTTON}
       data-osz-action={action}
+      disabled={disabled}
       onClick={onClick}
       tabIndex={-1}
       type="button"
@@ -220,50 +245,58 @@ export const ClosedDot = ({
 )
 
 /**
- * A row standing for something under way, such as a web search: a spinner where the dot would
- * be and the words where the text would be, with an optional control at the end.
+ * A loading spinner that reveals a stop icon on hover (or keyboard focus) at the exact same size
+ * so nothing reflows, and stops the pending operation when clicked.
  */
-export const PendingRow = ({
+export const StopSpinner = ({
   action,
-  children,
-}: {
-  readonly children: ReactNode
-  readonly action?: ReactNode
-}) => (
-  <li className={cn(LINE, "text-muted-foreground")} role="none">
-    <span className={DOT_SLOT}>
-      <Spinner aria-hidden="true" className="size-3.5" />
-    </span>
-    <span className="min-w-0 flex-1">{children}</span>
-    {action}
-  </li>
-)
-
-/**
- * Stops a run or a search: a small filled square, quiet until the pointer is on it. The outline's
- * Stop in the bar is this same control at the bar's icon size. In a row it keeps to the line's
- * height.
- */
-export const StopButton = ({
-  action,
+  className,
   onClick,
-  size = "icon-sm",
 }: {
   readonly action: string
   readonly onClick: () => void
-  /** `icon-lg` in the bar, beside the settings button; `icon-sm` in a row. */
-  readonly size?: "icon-sm" | "icon-lg"
+  readonly className?: string
 }) => (
-  <Button
+  <button
     aria-label="Stop"
+    className={cn(
+      "group/stop text-muted-foreground hover:bg-foreground/8 hover:text-foreground focus-visible:ring-ring/50 relative flex size-6 shrink-0 items-center justify-center rounded-full transition-[color,background-color,scale] duration-150 ease-out outline-none focus-visible:ring-3 motion-safe:active:scale-[0.96]",
+      className
+    )}
     data-osz-action={action}
     onClick={onClick}
-    className="text-muted-foreground hover:text-foreground -my-0.5"
-    size={size}
-    variant="ghost"
+    type="button"
   >
-    <SquareIcon className="size-3 fill-current" />
-  </Button>
+    <Spinner
+      aria-hidden="true"
+      className="size-3.5 transition-[opacity,scale] duration-150 ease-out group-hover/stop:scale-75 group-hover/stop:opacity-0 group-focus-visible/stop:scale-75 group-focus-visible/stop:opacity-0 motion-reduce:transition-none"
+    />
+    <SquareIcon
+      aria-hidden="true"
+      className="absolute size-2.5 scale-75 fill-current opacity-0 transition-[opacity,scale] duration-150 ease-out group-hover/stop:scale-100 group-hover/stop:opacity-100 group-focus-visible/stop:scale-100 group-focus-visible/stop:opacity-100 motion-reduce:transition-none"
+    />
+  </button>
+)
+
+/**
+ * A row standing for something under way before results start streaming, such as a web search: a
+ * hover-to-stop spinner where the dot would be and the status words where the text would be.
+ */
+export const PendingRow = ({
+  children,
+  onStop,
+  stopAction,
+}: {
+  readonly children: ReactNode
+  readonly stopAction: string
+  readonly onStop: () => void
+}) => (
+  <li className={cn(LINE, "text-muted-foreground")} role="none">
+    <span className={DOT_SLOT}>
+      <StopSpinner action={stopAction} onClick={onStop} />
+    </span>
+    <span className="min-w-0 flex-1">{children}</span>
+  </li>
 )
 
 /**
