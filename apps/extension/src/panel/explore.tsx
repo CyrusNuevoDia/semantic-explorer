@@ -59,7 +59,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
         <div
           {...props}
           aria-expanded={props === null ? undefined : open}
-          className={`${FOCUS_STOP} min-w-0 flex-1`}
+          className={`${FOCUS_STOP} min-w-0 flex-1 text-pretty`}
           onKeyDown={handleKeyDown}
           role="treeitem"
           tabIndex={props?.tabIndex ?? -1}
@@ -69,7 +69,7 @@ const ExploreRowView = ({ arriving, index, live, parent }: ExploreRowProps) => {
             <>
               {" "}
               <a
-                className="text-primary hover:text-primary/80 font-medium underline underline-offset-4"
+                className="text-muted-foreground decoration-muted-foreground/40 hover:text-foreground hover:decoration-foreground/60 underline underline-offset-[3px] transition-[color,text-decoration-color] duration-150 ease-out"
                 data-osz-part="link"
                 href={href}
                 rel="noopener noreferrer"
@@ -116,9 +116,10 @@ export const ExploreBullets = ({
 
   return (
     <ul
-      // Past depth 4 a narrow panel would leave the text a few words wide, so deeper levels step
-      // in by less there.
-      className={cn(GROUP, { "max-[480px]:pl-0": nodeDepth(path) >= 4 })}
+      // A narrow panel would leave deep text a few words wide, so levels step in by 13 px instead
+      // of 21 there (the guide line stays under the parent's dot): from depth 3 below 360 px, and
+      // past depth 4 below 480 px.
+      className={cn(GROUP, "max-[360px]:pl-0", { "max-[480px]:pl-0": nodeDepth(path) >= 4 })}
       data-osz-explore-status={live ? status : undefined}
       data-osz-parent={live ? path : undefined}
       role="none"

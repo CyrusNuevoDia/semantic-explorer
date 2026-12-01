@@ -14,7 +14,7 @@ import { isTrail, PAGE, PageNode, RelatedStatus, TrailRow, trailId, trailURL } f
 import { useActions, usePanel, usePanelStore } from "./panel-context"
 import { Points, rangeLabel } from "./points"
 import type { PanelState } from "./store"
-import { Dot, FOCUS_STOP, FOLD, LINE, TreeContext, useTreeItem } from "./tree-row"
+import { Dot, FOCUS_WITHIN, FOLD, GIST, LINE, TreeContext, useTreeItem } from "./tree-row"
 import type { OutlineTree } from "./tree-row"
 
 // The tree's ids: the current page's node and the trail's other pages (see `page-node`), a
@@ -128,6 +128,8 @@ const SectionView = ({ position, start }: SectionProps) => {
           data-osz-row="movement"
           data-osz-start={row.start}
           data-osz-streaming={arriving}
+          // Placeholders for gists not yet written vary in width from row to row.
+          className="nth-[3n]:[--placeholder-width:68%] nth-[3n+2]:[--placeholder-width:60%]"
           ref={item}
           role="none"
         />
@@ -143,12 +145,12 @@ const SectionView = ({ position, start }: SectionProps) => {
         />
         {/* The heading is the row's focus stop and its link to the page; its hit area is
             stretched over the note under it. The note is the treeitem's description. */}
-        <div className="body relative min-w-0 flex-1">
+        <div className={`body relative min-w-0 flex-1 ${FOCUS_WITHIN}`}>
           <button
             {...props}
             aria-describedby={gistId}
             aria-expanded={props === null ? undefined : expanded}
-            className={`${FOCUS_STOP} block w-full text-left font-medium after:absolute after:inset-0`}
+            className="block w-full text-left font-medium outline-none after:absolute after:inset-0"
             data-osz-part="heading"
             onClick={handleClick}
             type="button"
@@ -156,12 +158,14 @@ const SectionView = ({ position, start }: SectionProps) => {
             {heading}
           </button>
           {/* How much of the page the section stands for is drawn after the note from the
-              attribute, so the note's text is the gist alone. */}
+              attribute, so the note's text is the gist alone. It is a box of its own, so it wraps
+              by itself rather than taking the gist's last word with it. Until the gist's first
+              words arrive, a placeholder line stands where it will be, and the range waits. */}
           <p
             aria-hidden="true"
-            className="text-muted-foreground after:text-muted-foreground/70 after:ml-2 after:text-[max(12px,0.75rem)] after:whitespace-nowrap after:content-[attr(data-range)] empty:after:ml-0"
+            className={GIST}
             data-osz-part="gist"
-            data-range={rangeLabel(row.start, row.end)}
+            data-meta={rangeLabel(row.start, row.end)}
             id={gistId}
           >
             {gist}
@@ -278,13 +282,18 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
 
   return (
     <TreeContext value={outline}>
-      <ol aria-label="Outline" className="px-2" ref={tree.registerElement} role="tree">
+      <ol
+        aria-label="Outline"
+        className="dark:text-foreground/90 flex flex-col gap-1.5 px-2"
+        ref={tree.registerElement}
+        role="tree"
+      >
         {pages.map((url) =>
           url === current ? (
             <Fragment key={PAGE}>
               <PageNode>
                 {notice}
-                <ol className="tree" role="none">
+                <ol className="tree flex flex-col gap-1.5" role="none">
                   {keys.map((start, index) => (
                     <Section key={start} position={index + 1} start={start} />
                   ))}

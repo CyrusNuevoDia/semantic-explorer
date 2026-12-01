@@ -9,11 +9,14 @@ import { pointPath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { useActions, usePanel } from "./panel-context"
-import { Dot, SkeletonRow, FOCUS_STOP, FOLD, GROUP, LINE, useTreeItem } from "./tree-row"
+import { Dot, SkeletonRow, FOCUS_STOP, FOLD, GROUP, LINE, META, useTreeItem } from "./tree-row"
 
-/** How a block range reads to a reader: `¶12–15`, or `¶22` for one block. */
+/**
+ * How a block range reads to a reader: `¶12–15`, or `¶22` for one block. Word joiners hold the
+ * dash to its numbers, so a wrapping line never splits the range.
+ */
 export const rangeLabel = (start: number, end: number): string =>
-  `¶${formatRange({ end, start }).replace("..", "–")}`
+  `¶${formatRange({ end, start }).replace("..", "\u2060–\u2060")}`
 
 type PointProps = {
   readonly start: number
@@ -72,9 +75,9 @@ const PointView = ({ arriving, index, live, part, start }: PointProps) => {
         <button
           {...props}
           aria-expanded={props === null ? undefined : open}
-          className={`${FOCUS_STOP} after:text-muted-foreground/70 min-w-0 flex-1 text-left after:ml-2 after:text-[max(12px,0.75rem)] after:whitespace-nowrap after:content-[attr(data-range)]`}
+          className={`${FOCUS_STOP} ${META} min-w-0 flex-1 text-left text-pretty`}
           data-osz-part="text"
-          data-range={range}
+          data-meta={range}
           onClick={handleClick}
           type="button"
         >

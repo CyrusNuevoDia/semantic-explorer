@@ -124,8 +124,8 @@
   html {
     /* Native controls (the select's option list, scrollbars) follow the scheme too. */
     color-scheme: light dark;
-    /* Anything scrolled into view lands below the sticky bar (56 px). */
-    scroll-padding-top: calc(var(--spacing) * 16);
+    /* Anything scrolled into view lands a little below the sticky bar (48 px and its border). */
+    scroll-padding-top: calc(var(--spacing) * 14);
     /* The panel keeps the reader's place itself; see `usePlaceKeeper`. */
     overflow-anchor: none;
     /* The panel's type size, which every rem-based size scales with. The reader can change it
@@ -135,6 +135,10 @@
   }
   body {
     @apply bg-background text-foreground wrap-break-word antialiased;
+  }
+  /* Icons sit beside regular-weight text, so they take its optical weight: one stroke for all. */
+  svg.lucide {
+    stroke-width: 1.5;
   }
   /* The model marks identifiers with backticks, shown as shadcn's inline code. */
   code {

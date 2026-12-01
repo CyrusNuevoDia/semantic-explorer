@@ -17,6 +17,11 @@ import { useActions, usePanel } from "./panel-context"
 import { errorActionsNow, errorCopy } from "./status"
 import type { PanelStatus } from "./status"
 
+// An error's actions sit side by side, filled beside outlined. A filled button paints inside its
+// transparent border by default, which makes it look 2 px shorter than an outlined one of the same
+// height; painting under the border too makes the pair read as one height.
+const ACTION = "bg-clip-border"
+
 /** The user's rule for the controls that move things on: 44 px tall, with 16 px labels. */
 export const PRIMARY = "h-11 px-4 text-base"
 
@@ -51,20 +56,23 @@ export const PageTitle = () => {
   const title = usePanel((state) => (state.page.state === "extracted" ? state.page.title : ""))
   const shown = pageTitle(title)
   return shown === "" ? null : (
-    <h1 className="px-4 text-lg leading-7 font-semibold text-balance">{shown}</h1>
+    <h1 className="pr-4 pl-8 text-lg leading-7 font-semibold text-balance">{shown}</h1>
   )
 }
 
 const IdleNotice = () => {
   const { outline } = useActions()
   return (
-    <EmptyContent>
-      <Button className={PRIMARY} data-osz-action="outline" onClick={outline}>
-        Outline this page
-      </Button>
-    </EmptyContent>
+    <Button className={PRIMARY} data-osz-action="outline" onClick={outline}>
+      Outline this page
+    </Button>
   )
 }
+
+// Where a notice sits: at the column a page's title takes in the tree (8 px of gutter and the dot's
+// 24 px slot), or, under a page's node in the tree, at the text column, like every other line.
+const PLACE =
+  "notice py-2 pr-4 pl-8 in-[[role=tree]]:py-1 in-[[role=tree]]:pr-2 in-[[role=tree]]:pl-6"
 
 /** Shows progress and failures even when an existing account is signing in again. */
 export const SignInStatusNotice = () => {
@@ -111,7 +119,7 @@ export const ErrorNotice = ({
       <div className="flex flex-wrap gap-2">
         {offered.usageURL === null ? null : (
           <a
-            className={cn(buttonVariants(), PRIMARY)}
+            className={cn(buttonVariants({ size: "lg" }), ACTION)}
             href={offered.usageURL}
             rel="noreferrer"
             target="_blank"
@@ -123,18 +131,20 @@ export const ErrorNotice = ({
           // When the API itself says plan usage is not permitted, the stored consent is not to be
           // believed, so this sign-in asks for it again.
           <Button
-            className={PRIMARY}
+            className={ACTION}
             data-osz-action="sign-in"
             onClick={() => signIn(error.kind === "not-permitted")}
+            size="lg"
           >
             Sign in again
           </Button>
         ) : null}
         {offered.retry ? (
           <Button
-            className={PRIMARY}
+            className={ACTION}
             data-osz-action={retryAction}
             onClick={retry}
+            size="lg"
             variant={offered.usageURL === null ? "default" : "outline"}
           >
             {copy.retryLabel}
@@ -150,13 +160,13 @@ const RestrictedNotice = () => {
     state.page.state === "restricted" ? state.page.reason : undefined
   )
   if (reason === "closed") {
-    return <p>This tab was closed.</p>
+    return <p className="text-muted-foreground">This tab was closed.</p>
   }
   if (reason === "discarded") {
-    return <p>Activate this tab to read it again.</p>
+    return <p className="text-muted-foreground">Activate this tab to read it again.</p>
   }
   return (
-    <p>
+    <p className="text-muted-foreground">
       This page cannot be read. Browser pages, the Chrome Web Store and the PDF viewer are closed to
       extensions.
     </p>
@@ -181,33 +191,42 @@ export const Notice = ({
   }
   if (status === "error") {
     return error === null ? null : (
-      <section className="notice px-4">
+      <section className={PLACE}>
         <ErrorNotice error={error} retry={retry} />
       </section>
     )
   }
 
+  // Signing in is the panel's whole message, centred; everything else is a line of the page's node.
+  if (status === "signed-out") {
+    return (
+      <section className="notice">
+        <Empty className="p-4 text-base">
+          <SignInNotice />
+        </Empty>
+      </section>
+    )
+  }
+
   return (
-    <section className="notice">
-      <Empty className="p-4 text-base">
-        {status === "signed-out" ? <SignInNotice /> : null}
-        {status === "extracting" ? (
-          <p className="text-muted-foreground flex items-center gap-2">
-            <Spinner aria-hidden="true" />
-            Reading the page…
-          </p>
-        ) : null}
-        {status === "idle" ? <IdleNotice /> : null}
-        {status === "empty" ? (
-          <>
-            <p>This page has no text to outline.</p>
-            <Button className={PRIMARY} data-osz-action="retry" onClick={retry}>
-              Try again
-            </Button>
-          </>
-        ) : null}
-        {status === "restricted" ? <RestrictedNotice /> : null}
-      </Empty>
+    <section className={cn(PLACE, "flex flex-col items-start gap-3")}>
+      {status === "extracting" ? (
+        <p className="text-muted-foreground flex items-center gap-2">
+          <Spinner aria-hidden="true" />
+          Reading the page…
+        </p>
+      ) : null}
+      {status === "idle" ? <IdleNotice /> : null}
+      {/* A page with no text is not a failure, so its way on is not the loud control. */}
+      {status === "empty" ? (
+        <>
+          <p className="text-muted-foreground">This page has no text to outline.</p>
+          <Button className={PRIMARY} data-osz-action="retry" onClick={retry} variant="outline">
+            Try again
+          </Button>
+        </>
+      ) : null}
+      {status === "restricted" ? <RestrictedNotice /> : null}
     </section>
   )
 }

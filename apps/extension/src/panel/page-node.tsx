@@ -12,8 +12,9 @@ import { currentNode } from "./store"
 import {
   ClosedDot,
   Dot,
-  FOCUS_STOP,
+  FOCUS_WITHIN,
   FOLD,
+  GIST,
   GROUP,
   LINE,
   PendingRow,
@@ -66,10 +67,11 @@ const PageLine = ({
   return (
     <div className={LINE}>
       {dot}
-      <div className="min-w-0 flex-1">
+      {/* The title is the focus stop; its hit area and focus ring take in the note under it. */}
+      <div className={`relative min-w-0 flex-1 ${FOCUS_WITHIN}`}>
         <button
           {...item}
-          className={`${FOCUS_STOP} block w-full text-left font-medium`}
+          className="block w-full text-left font-medium outline-none after:absolute after:inset-0"
           data-osz-part="title"
           onClick={onClick}
           type="button"
@@ -77,11 +79,7 @@ const PageLine = ({
           {pageTitle(title)}
         </button>
         {host === "" && gist === null ? null : (
-          <p
-            className="text-muted-foreground after:text-muted-foreground/70 after:ml-2 after:text-[max(12px,0.75rem)] after:whitespace-nowrap after:content-[attr(data-host)] empty:after:ml-0"
-            data-host={host}
-            data-osz-part="gist"
-          >
+          <p className={GIST} data-meta={host} data-osz-part="gist">
             {note}
           </p>
         )}
@@ -187,7 +185,7 @@ export const RelatedStatus = () => {
 
   return (
     <li role="none">
-      <ul data-osz-related-status={status} role="none">
+      <ul className="flex flex-col gap-1.5" data-osz-related-status={status} role="none">
         {running ? (
           <PendingRow action={<StopButton action="stop-related" onClick={stopRelated} />}>
             Finding related pages…

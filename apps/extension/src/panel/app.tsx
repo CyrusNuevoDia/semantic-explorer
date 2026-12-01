@@ -1,4 +1,4 @@
-import { Settings2Icon, SquareIcon } from "lucide-react"
+import { Settings2Icon } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { useShallow } from "zustand/react/shallow"
 
@@ -15,12 +15,14 @@ import { useActions, usePanel } from "./panel-context"
 import { usePlaceKeeper } from "./place-keeper"
 import { SettingsBar, TypeSettings } from "./settings-bar"
 import { panelStatus } from "./status"
+import { StopButton } from "./tree-row"
 import { useAppearance } from "./use-appearance"
 
-// One line for the whole run, however many requests it is: what it is doing, how far it has
-// got once that can be counted, and the way to stop it. Read from the store once per frame at
-// most. It says "writing" from the first word of the first gist, and counts gists only when the
-// number of sections is known and one has finished, so it never says 0 beside a gist being typed.
+// One line for the whole run, however many requests it is: what it is doing and how far it has
+// got once that can be counted; its Stop sits with the bar's other controls. Read from the store
+// once per frame at most. It says "writing" from the first word of the first gist, and counts
+// gists only when the number of sections is known and one has finished, so it never says 0 beside
+// a gist being typed.
 const RunStatus = () => {
   const found = usePanel((state) => state.sectionsFound)
   const sections = usePanel((state) => state.outline.keys.length)
@@ -34,25 +36,16 @@ const RunStatus = () => {
     // One number, so the component renders only when what it shows changes.
     return begun ? done + 1 : 0
   })
-  const { stop } = useActions()
   const written = progress - 1
   const counted = found && written > 0 ? ` · ${written}/${sections}` : ""
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
+    // The spinner sits on the tree's dot column, under which the page's dot is.
+    <div className="flex min-w-0 flex-1 items-center gap-2">
       <Spinner aria-hidden="true" />
       <output className="text-muted-foreground min-w-0 flex-1 truncate text-sm">
         {progress === 0 ? "Finding sections" : `Writing summaries${counted}`}
       </output>
-      <Button
-        aria-label="Stop"
-        data-osz-action="stop"
-        onClick={stop}
-        size="icon-lg"
-        variant="ghost"
-      >
-        <SquareIcon className="fill-current" />
-      </Button>
     </div>
   )
 }
@@ -114,7 +107,7 @@ export const App = () => {
   const readable = usePanel((state) => state.page.state === "extracted")
   const signedIn = usePanel((state) => state.account.state === "signed-in")
   const extracted = usePanel((state) => state.page.state === "extracted")
-  const { toggleSettings } = useActions()
+  const { stop, toggleSettings } = useActions()
   const settings = useRef<HTMLElement>(null)
   const content = useRef<HTMLElement>(null)
   usePlaceKeeper(content)
@@ -150,10 +143,16 @@ export const App = () => {
           stay with it, so they can be reached from anywhere in a long outline. */}
       {signedIn ? (
         <div className="bar bg-background sticky top-0 z-10 border-b">
-          <header className="flex min-h-14 items-center gap-1 px-2 py-1.5">
+          {/* One gutter, 12 px, for the bar and the settings under it: it puts the run's spinner
+              on the tree's dot column. The controls are one cluster at the right, the same
+              whether a run is going or not. */}
+          <header className="flex min-h-12 items-center gap-1 px-3 py-1">
             {status === "outlining" ? <RunStatus /> : null}
             {/* Regenerate sits right before Inline, as the user placed it. */}
             <span className="ml-auto flex items-center gap-1">
+              {status === "outlining" ? (
+                <StopButton action="stop" onClick={stop} size="icon-lg" />
+              ) : null}
               {status === "ready" ? <Regenerate /> : null}
               {INLINE_VIEW && extracted ? <InlineToggle /> : null}
             </span>
@@ -172,14 +171,18 @@ export const App = () => {
           <Fold open={settingsOpen}>
             <section
               aria-label="Settings"
-              className="grid gap-4 px-4 pt-1 pb-4"
+              className="grid gap-4 pt-1 pb-4"
               id="settings"
               ref={settings}
             >
-              <AccountBar />
+              <div className="px-3">
+                <AccountBar />
+              </div>
               <Separator />
-              <SettingsBar />
-              <TypeSettings />
+              <div className="grid gap-4 px-3">
+                <SettingsBar />
+                <TypeSettings />
+              </div>
             </section>
           </Fold>
         </div>

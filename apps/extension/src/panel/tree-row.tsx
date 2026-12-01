@@ -90,14 +90,33 @@ export const useTreeItem = (id: string): TreeItem => {
  * dot sits in a 24 px slot, so the line is 12 px in; the right padding leaves room for a focus
  * ring, which the fold around the group would otherwise clip.
  */
-export const GROUP = "ml-3 border-l pr-1 pl-2"
+export const GROUP = "ml-3 border-l pr-1 pl-2 dark:border-foreground/15"
 
 /**
  * The part of a row that opens and closes. Base UI measures the content into
  * `--collapsible-panel-height` and marks the frames an opening starts and a closing ends on.
  */
 export const FOLD =
-  "h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none"
+  "h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-ending-style:duration-150 data-starting-style:h-0 motion-reduce:transition-none"
+
+/**
+ * Meta drawn after a row's text from `data-meta`: smaller and quieter, and led by a space, which is
+ * where the line breaks when it must. So the meta wraps by itself instead of carrying the text's
+ * last word onto a line of its own, and when it wraps, its gap stays at the end of the line above
+ * instead of indenting the line it starts. The meta itself has no spaces (`rangeLabel` joins its
+ * dash), so it never splits.
+ */
+export const META =
+  "after:pl-1 after:text-[max(12px,0.75rem)] after:text-muted-foreground/70 after:content-['_'_attr(data-meta)]"
+
+/**
+ * A note under a row's text (a section's gist, a page's), with its meta (a range, a host) drawn
+ * after it from an attribute (see `META`). A step smaller than the row's text, in `em`, so the
+ * reader's font size scales it; the meta keeps its own size. A section still waiting for its gist
+ * shows a placeholder line where the gist will be, pulsing like `SkeletonRow`, as wide as the row's
+ * `--placeholder-width` says, and no meta until the gist starts.
+ */
+export const GIST = `${META} text-muted-foreground text-[0.9375em] leading-[1.375] text-pretty empty:after:pl-0 in-data-[osz-gist-status=streaming]:empty:after:hidden in-data-[osz-gist-status=streaming]:empty:before:inline-block in-data-[osz-gist-status=streaming]:empty:before:h-[0.75em] in-data-[osz-gist-status=streaming]:empty:before:w-(--placeholder-width,80%) in-data-[osz-gist-status=streaming]:empty:before:rounded-md in-data-[osz-gist-status=streaming]:empty:before:bg-muted-foreground/15 in-data-[osz-gist-status=streaming]:empty:before:align-middle in-data-[osz-gist-status=streaming]:empty:before:content-[''] in-data-[osz-gist-status=streaming]:empty:before:motion-safe:animate-pulse`
 
 /** A row's first line: the dot's slot, then the text. */
 export const LINE = "flex items-start py-0.5"
@@ -105,17 +124,34 @@ export const LINE = "flex items-start py-0.5"
 /** The slot a row's dot sits in: 24 px wide, one text line tall, so the text column never moves. */
 export const DOT_SLOT = "flex h-[1.4em] w-6 shrink-0 items-center justify-center"
 
-/** The look of a row's focus stop. */
-export const FOCUS_STOP = "rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+/**
+ * The look of a row's focus stop: a 2 px ring for keyboard focus only. The box steps 2 px left
+ * into the dot's slot with as much padding, so the text stays on its column, the ring clears the
+ * first glyph by 2 px, and its outer edge stays clear of a closed dot's halo, which ends 5 px
+ * before the slot does. The row's own 2 px of vertical padding holds the ring, so a fold never
+ * clips it, and the group's right padding holds it on the right.
+ */
+export const FOCUS_STOP =
+  "-ml-0.5 rounded-sm pl-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+
+/**
+ * The look of a row whose focus stop is one part of a larger target, such as a section's heading
+ * over its gist: the same ring, round the whole target. The focus stop itself takes `outline-none`.
+ */
+export const FOCUS_WITHIN =
+  "-ml-0.5 rounded-sm pl-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
 
 // The dot's hit area: a 24 px circle, tinted under the pointer, ringed only in keyboard focus.
 const DOT_BUTTON =
-  "flex size-6 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+  "flex size-6 items-center justify-center rounded-full outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/50 motion-safe:active:scale-[0.96]"
 
-// The dot itself. `here` marks the row for what the page shows: a larger, darker dot and nothing
-// else, so it never reads as a selection.
+// A closed row's dot sits in this halo.
+const HALO = "bg-muted-foreground/25 dark:bg-muted-foreground/20"
+
+// The dot itself. `here` marks the row for what the page shows: the same dot at full strength and
+// nothing else, so it never reads as a selection.
 const dotClass = (here: boolean): string =>
-  cn("block rounded-full", here ? "bg-foreground size-2" : "bg-foreground/60 size-1.5")
+  cn("block size-1.5 rounded-full", here ? "bg-foreground" : "bg-foreground/60")
 
 /**
  * A row's dot, which opens and closes it, as in Roam. A closed row's dot sits in a soft halo; an
@@ -145,7 +181,7 @@ export const Dot = ({
     >
       <span
         className={cn("flex size-3.5 items-center justify-center rounded-full", {
-          "bg-muted-foreground/25": !open,
+          [HALO]: !open,
         })}
       >
         <span className={dotClass(here)} />
@@ -176,7 +212,7 @@ export const ClosedDot = ({
       tabIndex={-1}
       type="button"
     >
-      <span className="bg-muted-foreground/25 flex size-3.5 items-center justify-center rounded-full">
+      <span className={cn(HALO, "flex size-3.5 items-center justify-center rounded-full")}>
         <span className={dotClass(false)} />
       </span>
     </button>
@@ -203,22 +239,30 @@ export const PendingRow = ({
   </li>
 )
 
-/** Stops a search, as an icon; the outline's own Stop in the bar looks the same. */
+/**
+ * Stops a run or a search: a small filled square, quiet until the pointer is on it. The outline's
+ * Stop in the bar is this same control at the bar's icon size. In a row it keeps to the line's
+ * height.
+ */
 export const StopButton = ({
   action,
   onClick,
+  size = "icon-sm",
 }: {
   readonly action: string
   readonly onClick: () => void
+  /** `icon-lg` in the bar, beside the settings button; `icon-sm` in a row. */
+  readonly size?: "icon-sm" | "icon-lg"
 }) => (
   <Button
     aria-label="Stop"
     data-osz-action={action}
     onClick={onClick}
-    size="icon-xs"
+    className="text-muted-foreground hover:text-foreground -my-0.5"
+    size={size}
     variant="ghost"
   >
-    <SquareIcon className="fill-current" />
+    <SquareIcon className="size-3 fill-current" />
   </Button>
 )
 
@@ -228,7 +272,9 @@ export const StopButton = ({
  */
 export const SkeletonRow = ({ widths }: { readonly widths: readonly string[] }) => (
   <li aria-hidden="true" className={LINE}>
-    <span className={DOT_SLOT} />
+    <span className={DOT_SLOT}>
+      <span className="bg-muted-foreground/25 size-1.5 rounded-full" />
+    </span>
     <span className="min-w-0 flex-1">
       {widths.map((width) => (
         <span className="flex h-[1.4em] items-center" key={width}>

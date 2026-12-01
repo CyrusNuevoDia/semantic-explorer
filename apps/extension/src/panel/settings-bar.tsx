@@ -55,6 +55,7 @@ export const TypeSettings = () => {
       <Setting name="Font family">
         <Input
           autoComplete="off"
+          className="text-sm"
           data-osz-setting="font-family"
           defaultValue={family}
           onChange={saveFamily}
@@ -64,6 +65,7 @@ export const TypeSettings = () => {
       </Setting>
       <Setting name="Font size">
         <Input
+          className="text-sm"
           data-osz-setting="font-size"
           defaultValue={size}
           inputMode="numeric"

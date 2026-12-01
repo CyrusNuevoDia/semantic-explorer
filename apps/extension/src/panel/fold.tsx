@@ -19,7 +19,7 @@ export const Fold = ({
 }) => (
   <div
     aria-hidden={!open}
-    className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-out data-[open=true]:grid-rows-[1fr] motion-reduce:transition-none"
+    className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-150 ease-out data-[open=true]:grid-rows-[1fr] data-[open=true]:duration-200 motion-reduce:transition-none"
     data-open={open}
   >
     <div className="min-h-0 overflow-hidden">{children}</div>
