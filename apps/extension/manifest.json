@@ -1,0 +1,12 @@
+{
+  "name": "Open Semantic Zoom",
+  "description": "Outline any web page in the side panel or in place, expand points with web search, and find related pages.",
+  "version": "0.1.0",
+  "manifest_version": 3,
+  "minimum_chrome_version": "120",
+  "action": { "default_title": "Open Semantic Zoom" },
+  "permissions": ["sidePanel", "scripting", "storage", "webNavigation"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "src/background.ts", "type": "module" },
+  "side_panel": { "default_path": "src/panel/index.html" }
+}
