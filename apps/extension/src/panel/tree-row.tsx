@@ -97,7 +97,7 @@ export const GUIDE =
  * parent's text column (`ml-3` + `pl-4.5` = `7.5` spacing units = `w-6` + `gap-1.5`). The right
  * padding leaves room for a focus ring, which the fold around the group would clip.
  */
-export const GROUP = "ml-3 pr-1 pl-4.5"
+export const GROUP = "ml-3 flex flex-col gap-1.5 pt-1 pr-1 pl-4.5"
 
 /**
  * The part of a row that opens and closes. Base UI measures the content into
@@ -309,8 +309,18 @@ export const PendingRow = ({
  * Where rows will be before their words arrive: lines of text's height, starting exactly where
  * the text will, so nothing moves sideways when it comes.
  */
-export const SkeletonRow = ({ widths }: { readonly widths: readonly string[] }) => (
-  <li aria-hidden="true" className={LINE}>
+export const SkeletonRow = ({
+  delayMs,
+  widths,
+}: {
+  readonly delayMs?: number
+  readonly widths: readonly string[]
+}) => (
+  <li
+    aria-hidden="true"
+    className={cn(LINE, delayMs !== undefined && "skeleton-stagger")}
+    style={delayMs === undefined ? undefined : { animationDelay: `${delayMs}ms` }}
+  >
     <span className={DOT_SLOT}>
       <span className="bg-muted-foreground/25 size-1.5 rounded-full" />
     </span>

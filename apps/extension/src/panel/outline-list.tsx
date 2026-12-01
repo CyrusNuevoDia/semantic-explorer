@@ -311,7 +311,7 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
     <TreeContext value={outline}>
       <ol
         aria-label="Outline"
-        className="dark:text-foreground/90 flex flex-col gap-1.5 px-2"
+        className="dark:text-foreground/90 flex flex-col gap-2.5 px-2"
         ref={tree.registerElement}
         role="tree"
       >
@@ -320,7 +320,7 @@ export const OutlineList = ({ notice }: { readonly notice: ReactNode }) => {
             <Fragment key={PAGE}>
               <PageNode>
                 {notice}
-                <ol className="tree flex flex-col gap-1.5" role="none">
+                <ol className="tree flex flex-col gap-2.5" role="none">
                   {keys.map((start, index) => (
                     <Section key={start} position={index + 1} start={start} />
                   ))}

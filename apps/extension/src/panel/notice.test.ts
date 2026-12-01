@@ -210,7 +210,7 @@ describe("the run's status line", () => {
     expect(streaming).not.toContain('data-osz-action="stop-related"')
   })
 
-  test("root page node uses a minus when open, search pluses omit the halo, explore shows Exploring…, and copy has no hover border", () => {
+  test("root page node uses a minus when open, search pluses omit the halo, explore shows staggered skeletons, and copy has no hover border", () => {
     const html = render({
       account,
       compact: new Map([
@@ -259,7 +259,8 @@ describe("the run's status line", () => {
     expect(searchToggle).toContain("lucide-plus")
     expect(searchToggle).not.toContain("bg-muted-foreground/25")
 
-    expect(html).toContain("Exploring…")
+    expect(html.match(/skeleton-stagger/gu)).toHaveLength(3)
+    expect(html).not.toContain("Exploring…")
     expect(html).not.toContain("Searching the web")
 
     const copyButton = /<button[^>]*data-osz-action="copy"[^>]*>[\s\S]*?<\/button>/u.exec(html)?.[0]

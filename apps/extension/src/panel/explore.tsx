@@ -10,7 +10,7 @@ import type { ExplorePath } from "./explore-path"
 import { withInlineCode } from "./inline-text"
 import { ErrorNotice } from "./notice"
 import { useActions, usePanel } from "./panel-context"
-import { Dot, PendingRow, FOCUS_STOP, FOLD, GROUP, GUIDE, LINE, useTreeItem } from "./tree-row"
+import { Dot, FOCUS_STOP, FOLD, GROUP, GUIDE, LINE, SkeletonRow, useTreeItem } from "./tree-row"
 import { followOnEnter, webURL } from "./web-link"
 
 type ExploreRowProps = {
@@ -103,6 +103,14 @@ const ExploreRow = memo(ExploreRowView)
  * The model searches the web before it writes anything, which takes several seconds, so an open
  * node says so from the click, with a way to stop. Web bullets are known by their links.
  */
+const EXPLORE_SKELETONS: readonly (readonly string[])[] = [
+  ["w-11/12", "w-3/5"],
+  ["w-5/6", "w-1/2"],
+  ["w-3/4"],
+]
+
+const STAGGER_MS = 75
+
 export const ExploreBullets = ({
   live,
   path,
@@ -113,9 +121,9 @@ export const ExploreBullets = ({
   const status = usePanel((state) => state.explore.get(path)?.status ?? "idle")
   const count = usePanel((state) => state.explore.get(path)?.bullets.length ?? 0)
   const error = usePanel((state) => state.explore.get(path)?.error ?? null)
-  const { explore, stopExplore } = useActions()
-  // Open with nothing yet asked of the model is the moment of the click. Loading/stop is only
-  // shown before bullets start streaming in.
+  const { explore } = useActions()
+  // Open with nothing yet asked of the model is the moment of the click. Staggered placeholder
+  // subnodes hold the space until the first bullets start streaming in.
   const searching = status === "idle" || status === "searching"
 
   return (
@@ -137,11 +145,11 @@ export const ExploreBullets = ({
           parent={path}
         />
       ))}
-      {searching ? (
-        <PendingRow onStop={() => stopExplore(path)} stopAction="stop-explore">
-          Exploring…
-        </PendingRow>
-      ) : null}
+      {searching
+        ? EXPLORE_SKELETONS.map((widths, index) => (
+            <SkeletonRow delayMs={index * STAGGER_MS} key={widths.join(" ")} widths={widths} />
+          ))
+        : null}
       {/* A search the reader stopped is not a failure: what arrived stays, and searching again
           starts over. */}
       {error?.kind === "cancelled" ? (
